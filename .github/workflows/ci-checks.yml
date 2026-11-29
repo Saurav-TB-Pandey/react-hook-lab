@@ -1,26 +1,38 @@
 name: CI Checks
 
+# Uses `pull_request` (not `pull_request_target`): PRs from forks run with a
+# read-only token and no access to repository secrets, so untrusted PR code
+# (package.json scripts, ESLint config, tests) cannot write to the repository.
 on:
-  pull_request_target:
+  pull_request:
     branches:
       - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   ci-checks:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PR code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          # Full history so check-version can diff against origin/master.
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Check Version Bump
         run: npm run check:version

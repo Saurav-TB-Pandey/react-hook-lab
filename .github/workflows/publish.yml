@@ -12,48 +12,70 @@ on:
       - ".npmignore"
       - "README.md"
 
+# Least privilege: read the repo, plus an OIDC token for npm provenance.
+permissions:
+  contents: read
+  id-token: write
+
+# Never run two publishes at once.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Check Version Bump
-        run: npm run check:version
+      - name: Check version is not already published
+        id: version
+        run: node scripts/check-version.js --against-npm
 
       - name: Run linter
+        if: steps.version.outputs.should_publish == 'true'
         run: npm run lint
 
       - name: Run typecheck
+        if: steps.version.outputs.should_publish == 'true'
         run: npm run typecheck
 
       - name: Build package
+        if: steps.version.outputs.should_publish == 'true'
         run: npm run build
 
       - name: Run tests
+        if: steps.version.outputs.should_publish == 'true'
         run: npm test
 
       - name: Publish package
-        run: npm publish
+        if: steps.version.outputs.should_publish == 'true'
+        run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Trigger Release Publisher
+        if: steps.version.outputs.should_publish == 'true'
         run: |
-          gh api /repos/${{ secrets.PRIVATE_PUBLISHER_REPO }}/dispatches \
+          gh api "/repos/${PUBLISHER_REPO}/dispatches" \
             --field event_type=package-published \
-            --field client_payload[version]=$(node -p "require('./package.json').version")
+            --field "client_payload[version]=${PACKAGE_VERSION}"
         env:
+          # Use a fine-grained PAT scoped to the publisher repo only,
+          # with just the "Contents: read & write" permission.
           GH_TOKEN: ${{ secrets.GH_PAT }}
+          PUBLISHER_REPO: ${{ secrets.PRIVATE_PUBLISHER_REPO }}
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}

@@ -1,4 +1,4 @@
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -10,6 +10,10 @@ const path = require('path');
 function updateGithubSecret(secretName, overrideValue = null) {
   if (!secretName) {
     throw new Error('Secret Name is required.');
+  }
+  // GitHub secret names: letters, digits and underscores, not starting with a digit.
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(secretName)) {
+    throw new Error(`Invalid secret name '${secretName}'. Use letters, digits and underscores only.`);
   }
 
   let secretValue = overrideValue;
@@ -73,7 +77,7 @@ function updateGithubSecret(secretName, overrideValue = null) {
   let ghCommand = 'gh';
   const ghFallbackPath = 'C:\\Program Files\\GitHub CLI\\gh.exe';
   if (fs.existsSync(ghFallbackPath)) {
-    ghCommand = `"${ghFallbackPath}"`;
+    ghCommand = ghFallbackPath;
   }
 
   // 2. Hardcode your repository to ensure it NEVER updates another repo accidentally
@@ -82,9 +86,10 @@ function updateGithubSecret(secretName, overrideValue = null) {
   try {
     console.log(`🚀 Updating secret '${secretName}' on ${repo}...`);
 
-    // 3. We pipe the secret securely via standard input ('input' option) so it never
-    // gets logged in terminal history or causes quote-escaping bugs in the shell.
-    execSync(`${ghCommand} secret set ${secretName} --repo ${repo}`, {
+    // 3. Arguments are passed as an array (no shell), so the secret name cannot inject
+    // commands. The value is piped via standard input ('input' option) so it never
+    // appears in the process list or terminal history.
+    execFileSync(ghCommand, ['secret', 'set', secretName, '--repo', repo], {
       input: secretValue,
       stdio: ['pipe', 'inherit', 'inherit'] // Pipe stdin, let stdout/stderr pass through
     });
