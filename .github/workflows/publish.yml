@@ -15,11 +15,20 @@ on:
   # Manual trigger (Actions tab -> "Build & Publish" -> Run workflow). The version check below
   # still prevents re-publishing a version that is already on npm.
   workflow_dispatch:
+    inputs:
+      notify_only:
+        description: "Skip build/publish and only send the release notification for a version already on npm"
+        type: boolean
+        default: false
+      version:
+        description: "Version to announce with notify only (default: version in package.json on master)"
+        type: string
+        required: false
+        default: ""
 
-# Least privilege: read the repo, plus an OIDC token for npm trusted publishing + provenance.
+# Least privilege by default; jobs widen only what they need.
 permissions:
   contents: read
-  id-token: write
 
 # Never run two publishes at once.
 concurrency:
@@ -29,8 +38,15 @@ concurrency:
 jobs:
   build-and-publish:
     # Only ever publish from master, even when started manually from another branch.
-    if: github.ref == 'refs/heads/master'
+    # Skipped entirely for a notify-only run.
+    if: github.ref == 'refs/heads/master' && !(github.event_name == 'workflow_dispatch' && inputs.notify_only)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC token for npm trusted publishing + provenance
+    outputs:
+      published: ${{ steps.publish.outcome == 'success' }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -74,11 +90,59 @@ jobs:
       # Authenticates with npm via OIDC trusted publishing (configured on npmjs.com for this
       # repository and publish.yml), so no long-lived NPM_TOKEN secret is needed.
       - name: Publish package
+        id: publish
         if: steps.version.outputs.should_publish == 'true'
         run: npm publish --provenance --access public
 
+  notify:
+    # Runs after a successful publish, or on its own for a manual notify-only run.
+    # If the notification fails after publishing, re-send it with a notify-only run
+    # (re-running the whole workflow would skip it because the version is already on npm).
+    needs: build-and-publish
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/master' && (
+        needs.build-and-publish.outputs.published == 'true' ||
+        (github.event_name == 'workflow_dispatch' && inputs.notify_only)
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Resolve and verify version
+        id: release
+        env:
+          PUBLISHED_VERSION: ${{ needs.build-and-publish.outputs.version }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${PUBLISHED_VERSION:-${INPUT_VERSION:-}}"
+          if [ -z "$version" ]; then
+            version="$(node -p "require('./package.json').version")"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$version' is not a valid semver version."
+            exit 1
+          fi
+          name="$(node -p "require('./package.json').name")"
+          # Only announce versions that really exist on npm (the registry can take a moment
+          # to show a version right after publishing, so retry briefly).
+          for attempt in 1 2 3 4 5 6; do
+            if [ "$(npm view "${name}@${version}" version 2>/dev/null)" = "$version" ]; then
+              echo "version=$version" >> "$GITHUB_OUTPUT"
+              echo "Announcing ${name}@${version}"
+              exit 0
+            fi
+            echo "Waiting for ${name}@${version} to appear on npm (attempt ${attempt})..."
+            sleep 10
+          done
+          echo "::error::${name}@${version} is not on npm; refusing to announce it."
+          exit 1
+
       - name: Trigger Release Publisher
-        if: steps.version.outputs.should_publish == 'true'
         run: |
           gh api "/repos/${PUBLISHER_REPO}/dispatches" \
             --field event_type=package-published \
@@ -88,4 +152,4 @@ jobs:
           # with just the "Contents: read & write" permission.
           GH_TOKEN: ${{ secrets.GH_PAT }}
           PUBLISHER_REPO: ${{ secrets.PRIVATE_PUBLISHER_REPO }}
-          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+          PACKAGE_VERSION: ${{ steps.release.outputs.version }}
