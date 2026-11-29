@@ -15,10 +15,13 @@ import { useEffect, useState } from "react";
 export function useWidth(): number {
   const getWindowWidth = () => (typeof window === "undefined" ? 0 : window.innerWidth);
 
-  const [width, setWidth] = useState(getWindowWidth);
+  // Start at 0 on both server and client so hydration matches; the real width is read on mount.
+  const [width, setWidth] = useState(0);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+
+    setWidth(getWindowWidth());
 
     let timeoutId: ReturnType<typeof window.setTimeout>;
 
@@ -29,7 +32,6 @@ export function useWidth(): number {
       }, 150);
     };
 
-    handleResize();
     window.addEventListener("resize", handleResize);
 
     return () => {

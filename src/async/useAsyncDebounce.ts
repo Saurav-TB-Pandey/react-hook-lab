@@ -13,7 +13,8 @@ export interface UseAsyncDebounceReturn<T> {
  *
  * @param callback - The asynchronous function to execute after the debounce delay.
  * @param delay - The debounce delay in milliseconds (default: 300).
- * @param dependencies - Optional explicit dependency list that triggers a re-debounce when changed.
+ * @param dependencies - Dependency list that triggers a re-debounce when changed. When omitted, the
+ *   callback runs once after mount (the latest callback is always used, so inline functions are safe).
  * @returns Object containing the result, loading state, and error.
  *
  * @example
@@ -37,7 +38,9 @@ export function useAsyncDebounce<T>(
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
 
-  const deps = dependencies !== undefined ? dependencies : [callback];
+  // Never depend on `callback` itself: inline callbacks change identity every render, which
+  // restarted the debounce on every render and discarded every result.
+  const deps = dependencies !== undefined ? dependencies : [];
 
   useEffect(() => {
     let cancelled = false;
@@ -46,7 +49,9 @@ export function useAsyncDebounce<T>(
       setLoading(true);
       setError(undefined);
 
-      Promise.resolve(callbackRef.current())
+      // `.then` also captures synchronous throws from the callback.
+      Promise.resolve()
+        .then(() => callbackRef.current())
         .then((value) => {
           if (!cancelled) {
             setResult(value);

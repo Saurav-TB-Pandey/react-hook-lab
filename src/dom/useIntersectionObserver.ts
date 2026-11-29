@@ -35,6 +35,11 @@ export function useIntersectionObserver<T extends HTMLElement>(
 
   const frozen = freezeOnceVisible && entry?.isIntersecting;
 
+  // An inline array (e.g. `threshold: [0, 0.5, 1]`) is a new object every render. Depending on
+  // it directly recreated the observer each render, whose initial callback re-rendered again:
+  // an infinite loop. Depend on a stable string key instead.
+  const thresholdKey = Array.isArray(threshold) ? threshold.join(",") : String(threshold);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -60,7 +65,9 @@ export function useIntersectionObserver<T extends HTMLElement>(
     return () => {
       observer.disconnect();
     };
-  }, [ref, threshold, root, rootMargin, frozen]);
+    // `threshold` is tracked via `thresholdKey`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ref, thresholdKey, root, rootMargin, frozen]);
 
   return {
     isIntersecting: !!entry?.isIntersecting,

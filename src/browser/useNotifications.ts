@@ -51,7 +51,8 @@ function getPermission(): NotificationPermissionStatus {
  */
 export function useNotifications(options: UseNotificationsOptions = {}): UseNotificationsReturn {
   const { autoRequest = true } = options;
-  const [permission, setPermission] = useState<NotificationPermissionStatus>(getPermission);
+  // Start "unsupported" on both server and client so hydration matches; synced on mount.
+  const [permission, setPermission] = useState<NotificationPermissionStatus>("unsupported");
   const [error, setError] = useState<string | null>(null);
   const notificationsRef = useRef<Set<Notification>>(new Set());
   const hasAutoRequestedRef = useRef(false);
@@ -176,6 +177,7 @@ export function useNotifications(options: UseNotificationsOptions = {}): UseNoti
     isMountedRef.current = true;
     if (typeof window === "undefined") return undefined;
 
+    recheckPermission();
     window.addEventListener("focus", recheckPermission);
     document.addEventListener("visibilitychange", recheckPermission);
 

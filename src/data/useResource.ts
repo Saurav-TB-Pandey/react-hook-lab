@@ -231,32 +231,47 @@ class ResourceController<T> {
     this.notify(prevState);
 
     if (patch.data !== undefined && this.cacheWriter) {
-      let toWrite = patch.data;
-      if (this.cacheExcludes && toWrite && typeof toWrite === "object") {
-        toWrite = { ...toWrite };
-        for (const k of this.cacheExcludes) {
-          delete toWrite[k];
-        }
-      }
-      console.log("cacheWriter called with", toWrite);
-      this.cacheWriter(toWrite);
+      this.cacheWriter(this.stripForCache(patch.data));
     }
+  }
+
+  /** Returns the value as written to the persistent cache (with `persist.exclude` removed). */
+  private stripForCache(data: T): T {
+    if (!this.cacheExcludes || this.cacheExcludes.length === 0) return data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+    const copy = { ...data };
+    for (const k of this.cacheExcludes) {
+      delete copy[k];
+    }
+    return copy;
+  }
+
+  /**
+   * True when `data` is just the cache copy of what we already hold (e.g. the echo of our own
+   * write with `persist.exclude` fields stripped). Adopting it would delete those fields.
+   */
+  private isCacheEchoOfCurrent(data: T): boolean {
+    return this.state.data !== undefined && deepEqual(this.stripForCache(this.state.data), data);
   }
 
   setFromCache(data: T) {
     // Only adopt cache if we haven't fetched fresher data
-    if (this.state.updatedAt === null && this.state.data !== data) {
+    if (
+      this.state.updatedAt === null &&
+      this.state.data !== data &&
+      !this.isCacheEchoOfCurrent(data)
+    ) {
       this.commit({ data, status: "success", error: undefined, updatedAt: Date.now() });
     }
   }
 
   forceAdoptCache(data: T) {
-    if (!deepEqual(this.state.data, data)) {
+    if (!deepEqual(this.state.data, data) && !this.isCacheEchoOfCurrent(data)) {
       this.commit({ data, status: "success", error: undefined, updatedAt: Date.now() });
     }
   }
 
-  async fetch() {
+  async fetch(isRetry = false) {
     const config = this.getLatestConfig();
     if (!config || !config.fetcher) return;
 
@@ -271,6 +286,8 @@ class ResourceController<T> {
     this.commit({
       status: this.state.data === undefined ? "loading" : "refreshing",
       error: undefined,
+      // A fresh (non-retry) fetch gets a full retry budget again.
+      ...(isRetry ? {} : { retryCount: 0 }),
     });
 
     try {
@@ -328,18 +345,40 @@ class ResourceController<T> {
     if (config?.onMutate) config.onMutate(next);
   }
 
+  /** Cancels any in-flight request so its response is ignored. */
+  private cancelInFlight() {
+    this.generation++;
+    if (this.abortController) {
+      this.abortController.abort();
+      this.abortController = null;
+    }
+  }
+
   set(value: T) {
+    // Without this, a fetch already in flight would land afterwards and overwrite `value`.
+    this.cancelInFlight();
     this.pendingMutations = [];
     this.commit({ data: value, updatedAt: Date.now(), status: "success", error: undefined });
   }
 
+  /** Marks the data stale and, if any component is using it, refetches immediately. */
   invalidate() {
-    this.generation++;
-    this.commit({ updatedAt: 0 }); // forces stale
+    const config = this.getLatestConfig();
+    const wasFetching = this.state.status === "loading" || this.state.status === "refreshing";
+    this.cancelInFlight();
+    this.commit({
+      updatedAt: 0, // forces stale
+      // The cancelled request will never settle the status, so do it here.
+      ...(wasFetching ? { status: this.state.data === undefined ? "idle" : "success" } : {}),
+    } as Partial<ResourceState<T>>);
+    if (config?.onInvalidate) config.onInvalidate();
+    if (this.subscriberCount > 0) {
+      void this.fetch();
+    }
   }
 
   reset() {
-    this.generation++;
+    this.cancelInFlight();
     this.pendingMutations = [];
     this.commit({
       data: undefined,
@@ -371,7 +410,7 @@ class ResourceController<T> {
     }
 
     setTimeout(() => {
-      this.fetch();
+      void this.fetch(true);
     }, delay);
   }
 }
@@ -463,7 +502,6 @@ function useResourceIndexedDBController<T>(
 
   useEffect(() => {
     if (enabled && meta.error) {
-      console.log("error from IDB", meta.error);
       ctrl.commit({ error: meta.error, status: "error" });
     }
   }, [meta.error, enabled, ctrl]);
@@ -485,7 +523,6 @@ function useResourceIndexedDBController<T>(
  */
 export function useResource<T>(config: ResourceConfig<T>): Resource<T> {
   const isServer = typeof window === "undefined";
-  console.log("useResource render. key:", config.key, "isServer:", isServer);
   const {
     key,
     namespace = "default",

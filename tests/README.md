@@ -43,6 +43,9 @@ tests/
 
 ## 2. Test Execution Commands
 
+> [!IMPORTANT]
+> Runtime tests import the **compiled** package (`require('../..')` resolves to `dist/`). Run `npm run build` after changing anything in `src/`, otherwise the tests silently exercise the previous build.
+
 | Command | Purpose |
 | :--- | :--- |
 | `npm test` | Runs the entire test suite (Unit, Integration, SSR, and Type tests). |
@@ -216,3 +219,8 @@ useYourHook({ initial: 12345 });
 3. **Timer & Listener Cleanup**: If your hook uses `setInterval`, `setTimeout`, or adds event listeners, verify that unmounting the component cleans them up without leaving hanging timers on Node's event loop.
 4. **Isolated Globals**: Use `setGlobal` rather than directly assigning to `global.<name>` so that `restoreGlobals()` cleans it up automatically after each test.
 5. **Strict Type Assertions**: Ensure generic parameters cannot silently degrade to `any` and verify negative error paths with `// @ts-expect-error`.
+6. **Regression Tests for Every Bug Fix**: Add a test that reproduces the bug and confirm it **fails against the old build** before it passes against the fix. Typical cases:
+   - **Render loops**: count renders with an inline object/array/function argument and assert a small upper bound (e.g. `renders < 5`).
+   - **Async races**: start a request, then `reset()` / `set()` / `invalidate()` / change deps before it settles, and assert the stale result is ignored and `loading` is cleared.
+   - **SSR isolation**: render the same component twice with `renderToString` using different props and assert the second output does not contain the first request's data.
+   - **Console noise**: spy on `console.log` (`mock.method(console, 'log')`) and assert library code never logs.

@@ -233,13 +233,13 @@ function setupHistoryListeners() {
  * ```
  */
 export function useURL(): UseURLReturn {
-  const [rawHref, setRawHref] = useState(() =>
-    typeof window !== "undefined" ? window.location.href : ""
-  );
+  // Start empty on both server and client so hydration matches; the real URL is read on mount.
+  const [rawHref, setRawHref] = useState("");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    setRawHref(window.location.href);
     setupHistoryListeners();
 
     const handleURLChange = () => {

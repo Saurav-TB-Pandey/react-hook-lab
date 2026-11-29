@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 // --- Minimal File System Access API Type Definitions ---
 // These ensure we don't break strict TypeScript projects that lack these bleeding-edge types.
@@ -102,8 +102,13 @@ export interface UseFileSystemReturn {
  * ```
  */
 export function useFileSystem(defaultOptions?: UseFileSystemOptions): UseFileSystemReturn {
-  const isSupported =
-    typeof window !== "undefined" && typeof window.showOpenFilePicker === "function";
+  // `false` on both server and first client render so hydration matches; detected on mount.
+  const [isSupported, setIsSupported] = useState(false);
+  useEffect(() => {
+    setIsSupported(
+      typeof window !== "undefined" && typeof window.showOpenFilePicker === "function"
+    );
+  }, []);
 
   const [status, setStatus] = useState<FileSystemStatus>("idle");
   const [handle, setHandle] = useState<FileSystemFileHandle | null>(null);

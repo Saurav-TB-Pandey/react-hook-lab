@@ -61,8 +61,9 @@ export function ReactHookLabExamples() {
   );
 
   const asyncDebounceState = useAsyncDebounce(
-    React.useCallback(async () => `Result for ${debouncedQuery}`, [debouncedQuery]),
-    400
+    async () => `Result for ${debouncedQuery}`,
+    400,
+    [debouncedQuery] // re-run (debounced) whenever the query changes
   );
 
   const online = useOnlineStatus();

@@ -23,3 +23,19 @@ test('SSR: useSharedState renders initial value without BroadcastChannel', () =>
   assert.match(html, /dark-theme/);
   assert.equal(stateVal, 'dark-theme');
 });
+
+test('SSR: useSharedState does not leak values between server requests', () => {
+  ensureCleanSSR();
+
+  function App({ user }) {
+    const [state] = hooks.useSharedState('ssr:user', () => user);
+    return React.createElement('div', null, state);
+  }
+
+  const first = renderToString(React.createElement(App, { user: 'alice' }));
+  const second = renderToString(React.createElement(App, { user: 'bob' }));
+
+  assert.match(first, /alice/);
+  assert.match(second, /bob/);
+  assert.doesNotMatch(second, /alice/);
+});

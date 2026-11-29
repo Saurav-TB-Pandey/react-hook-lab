@@ -13,12 +13,15 @@ import { useEffect, useState } from "react";
  * ```
  */
 export const useOnlineStatus = () => {
-  const [isOnline, setIsOnline] = useState(
-    typeof navigator === "undefined" ? true : navigator.onLine
-  );
+  // Start `true` on both server and client so hydration matches; the real status is read on mount.
+  const [isOnline, setIsOnline] = useState(true);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+
+    if (typeof navigator !== "undefined" && typeof navigator.onLine === "boolean") {
+      setIsOnline(navigator.onLine);
+    }
 
     const goOnline = () => setIsOnline(true);
 

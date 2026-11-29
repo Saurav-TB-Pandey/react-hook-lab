@@ -45,6 +45,14 @@ export function useAsync<T>(
 
   // Prevent stale responses and unmounted updates
   const requestId = useRef(0);
+  const isMountedRef = useRef(true);
+
+  // Always call the latest function without changing `execute`'s identity, so `execute` is
+  // safe to list in effect dependencies even when `asyncFunction` is an inline arrow.
+  const asyncFunctionRef = useRef(asyncFunction);
+  asyncFunctionRef.current = asyncFunction;
+  const initialDataRef = useRef(initialData);
+  initialDataRef.current = initialData;
 
   const execute = useCallback(async () => {
     const id = ++requestId.current;
@@ -53,7 +61,7 @@ export function useAsync<T>(
     setError(null);
 
     try {
-      const result = await asyncFunction();
+      const result = await asyncFunctionRef.current();
 
       // Ignore stale response or unmounted component
       if (id !== requestId.current) {
@@ -73,25 +81,38 @@ export function useAsync<T>(
         setLoading(false);
       }
     }
-  }, [asyncFunction]);
+  }, []);
 
   const retry = useCallback(() => execute(), [execute]);
 
   const reset = useCallback(() => {
+    // Invalidate any in-flight request so it cannot overwrite the reset state.
+    requestId.current++;
     setLoading(false);
     setError(null);
-    setData(initialData);
-  }, [initialData]);
+    setData(initialDataRef.current);
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (immediate) {
-      execute();
+      void execute();
     }
 
     const reqRef = requestId;
     return () => {
-      // Invalidate in-flight requests on dependency change or unmount
+      // Invalidate in-flight requests on dependency change or unmount. The invalidated
+      // request will never clear `loading`, so clear it here (unless a new run follows).
       reqRef.current++;
+      if (isMountedRef.current && !immediate) {
+        setLoading(false);
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, dependencies);
