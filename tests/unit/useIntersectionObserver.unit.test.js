@@ -64,3 +64,38 @@ test('useIntersectionObserver returns intersection state', () => {
 
   assert.equal(disconnected, true);
 });
+
+test('useIntersectionObserver does not loop with an inline threshold array', () => {
+  let created = 0;
+
+  setGlobal('window', { IntersectionObserver: true });
+  setGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback) {
+        created++;
+        this.callback = callback;
+      }
+      observe() {
+        // Real observers always fire once on observe.
+        this.callback([{ isIntersecting: false }]);
+      }
+      disconnect() {}
+    }
+  );
+
+  let renders = 0;
+  function TestComponent() {
+    renders++;
+    const ref = React.useRef({});
+    hooks.useIntersectionObserver(ref, { threshold: [0, 0.5, 1] });
+    return null;
+  }
+
+  TestRenderer.act(() => {
+    TestRenderer.create(React.createElement(TestComponent));
+  });
+
+  assert.equal(created, 1);
+  assert.ok(renders < 5, `expected a handful of renders, got ${renders}`);
+});

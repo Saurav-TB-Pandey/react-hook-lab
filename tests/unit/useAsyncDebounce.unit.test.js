@@ -33,3 +33,50 @@ test('useAsyncDebounce runs the callback after the delay', async () => {
   assert.equal(latestState.loading, false);
   assert.equal(latestState.error, undefined);
 });
+
+test('useAsyncDebounce with an inline callback and no deps resolves once instead of looping', async () => {
+  let calls = 0;
+  let latest;
+
+  function TestComponent() {
+    latest = hooks.useAsyncDebounce(async () => {
+      calls++;
+      return 'done';
+    }, 20);
+    return null;
+  }
+
+  TestRenderer.act(() => {
+    TestRenderer.create(React.createElement(TestComponent));
+  });
+
+  await TestRenderer.act(async () => {
+    await wait(120);
+  });
+
+  assert.equal(latest.result, 'done');
+  assert.equal(latest.loading, false);
+  assert.equal(calls, 1);
+});
+
+test('useAsyncDebounce reports a synchronous throw as an error', async () => {
+  let latest;
+
+  function TestComponent() {
+    latest = hooks.useAsyncDebounce(() => {
+      throw new Error('boom');
+    }, 10, []);
+    return null;
+  }
+
+  TestRenderer.act(() => {
+    TestRenderer.create(React.createElement(TestComponent));
+  });
+
+  await TestRenderer.act(async () => {
+    await wait(50);
+  });
+
+  assert.equal(latest.error.message, 'boom');
+  assert.equal(latest.loading, false);
+});

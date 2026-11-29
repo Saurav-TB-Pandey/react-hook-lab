@@ -51,9 +51,16 @@ let dbConnectionPromise: Promise<IDBDatabase> | null = null;
  */
 export function createIndexedDB(config: IndexedDBConfig): void {
   registeredConfig = { ...config, stores: [...config.stores] };
-  // Reset any previous connection attempt so a fresh config takes effect
-  // the next time a database handle is requested.
+  // Close and reset any previous connection so a fresh config takes effect the next time a
+  // database handle is requested (an open old connection would block a version upgrade).
+  closeCurrentConnection();
+}
+
+/** Closes the cached connection (if it opened) and forgets it. */
+function closeCurrentConnection(): void {
+  const previous = dbConnectionPromise;
   dbConnectionPromise = null;
+  previous?.then((db) => db.close()).catch(() => undefined);
 }
 
 /**
@@ -62,7 +69,7 @@ export function createIndexedDB(config: IndexedDBConfig): void {
  */
 export function __resetIndexedDBForTests(): void {
   registeredConfig = null;
-  dbConnectionPromise = null;
+  closeCurrentConnection();
   broadcastChannel?.close();
   broadcastChannel = null;
   listeners.clear();
@@ -87,7 +94,7 @@ function getDatabase(): Promise<IDBDatabase> {
 
   const config = registeredConfig;
 
-  dbConnectionPromise = new Promise<IDBDatabase>((resolve, reject) => {
+  const connection: Promise<IDBDatabase> = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(config.dbName, config.version ?? 1);
 
     request.onupgradeneeded = () => {
@@ -99,20 +106,39 @@ function getDatabase(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      // Another tab (or a newer createIndexedDB config) wants to upgrade the schema: close this
+      // connection so the upgrade is not blocked forever. The next access reopens it.
+      db.onversionchange = () => {
+        db.close();
+        if (dbConnectionPromise === connection) {
+          dbConnectionPromise = null;
+        }
+      };
+      resolve(db);
+    };
     request.onerror = () =>
       reject(request.error ?? new Error("useIndexedDB: failed to open database."));
-    request.onblocked = () =>
-      reject(
-        new Error("useIndexedDB: database open request is blocked by another open connection.")
-      );
+    // `blocked` is not final: the open succeeds once the other connection closes, so keep
+    // waiting instead of rejecting (rejecting here leaked the connection that opened later).
+    request.onblocked = () => {
+      if (typeof console !== "undefined") {
+        console.warn(
+          "useIndexedDB: database open is waiting for another tab to close its connection."
+        );
+      }
+    };
   }).catch((err) => {
     // Allow a later call to retry instead of permanently caching a rejection.
-    dbConnectionPromise = null;
+    if (dbConnectionPromise === connection) {
+      dbConnectionPromise = null;
+    }
     throw err;
   });
 
-  return dbConnectionPromise;
+  dbConnectionPromise = connection;
+  return connection;
 }
 
 function assertStoreExists(storeName: string): void {
@@ -343,6 +369,10 @@ export function useIndexedDB<T>(
   // Same-tab + cross-tab sync: react to updates from other hook instances.
   useEffect(() => {
     if (!enabled) return;
+
+    // Open the cross-tab channel on mount. It used to be created lazily on the first write,
+    // so a tab that only read values never received updates made in other tabs.
+    getBroadcastChannel();
 
     return subscribeLocal<T | typeof REMOVED>(ck, (incoming) => {
       if (incoming === REMOVED) {

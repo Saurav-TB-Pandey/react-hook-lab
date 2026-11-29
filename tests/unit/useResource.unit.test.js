@@ -344,3 +344,118 @@ test('useResource (v2 hardened)', async (t) => {
     assert.strictEqual(fetchCount, 2);
   });
 });
+
+test('useResource high-severity regressions', async (t) => {
+  function setup() {
+    __resetResourceRegistryForTests();
+    setGlobal('window', {
+      setTimeout: global.setTimeout,
+      clearTimeout: global.clearTimeout,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+  }
+
+  function mount(Component) {
+    let root;
+    act(() => { root = TestRenderer.create(React.createElement(Component)); });
+    return root;
+  }
+
+  await t.test('invalidate() during a fetch does not leave it stuck loading, and refetches', async () => {
+    setup();
+    let calls = 0;
+    const fetcher = async (signal) => {
+      calls++;
+      const n = calls;
+      await wait(30);
+      if (signal.aborted) {
+        const e = new Error('aborted');
+        e.name = 'AbortError';
+        throw e;
+      }
+      return `data-${n}`;
+    };
+    let r;
+    function C() { r = useResource({ key: 'reg-invalidate', fetcher }); return null; }
+    mount(C);
+    assert.strictEqual(r.loading, true);
+
+    act(() => r.invalidate());
+    await act(async () => { await wait(80); });
+
+    assert.strictEqual(r.status, 'success');
+    assert.strictEqual(r.data, 'data-2');
+    assert.strictEqual(calls, 2);
+  });
+
+  await t.test('set() during a fetch is not overwritten by the older response', async () => {
+    setup();
+    const fetcher = async () => { await wait(30); return 'server'; };
+    let r;
+    function C() { r = useResource({ key: 'reg-set', fetcher }); return null; }
+    mount(C);
+
+    act(() => r.set('local'));
+    await act(async () => { await wait(60); });
+
+    assert.strictEqual(r.data, 'local');
+  });
+
+  await t.test('retry budget resets for a fresh fetch after retries were exhausted', async () => {
+    setup();
+    let calls = 0;
+    const fetcher = async () => { calls++; throw new Error('fail'); };
+    let r;
+    function C() {
+      r = useResource({ key: 'reg-retry', fetcher, retry: 1, retryDelay: 5 });
+      return null;
+    }
+    mount(C);
+    await act(async () => { await wait(50); });
+    assert.strictEqual(r.status, 'error');
+    assert.strictEqual(calls, 2); // first try + 1 retry
+
+    await act(async () => { await r.refresh(); await wait(50); });
+    assert.strictEqual(calls, 4); // retried again, not just once
+  });
+
+  await t.test('persist.exclude fields are kept in live data with cache: "shared"', async () => {
+    setup();
+    class MockBroadcastChannel {
+      postMessage() {}
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    }
+    setGlobal('BroadcastChannel', MockBroadcastChannel);
+    let calls = 0;
+    const fetcher = async () => { calls++; return { name: 'n', token: `t${calls}` }; };
+    let r;
+    function C() {
+      r = useResource({ key: 'reg-exclude', fetcher, cache: 'shared', persist: { exclude: ['token'] } });
+      return null;
+    }
+    mount(C);
+    await act(async () => { await wait(20); });
+    assert.deepStrictEqual(r.data, { name: 'n', token: 't1' });
+
+    await act(async () => { await r.refresh(); await wait(20); });
+    assert.deepStrictEqual(r.data, { name: 'n', token: 't2' });
+  });
+
+  await t.test('does not write to console.log', async () => {
+    setup();
+    const logSpy = mock.method(console, 'log');
+    try {
+      let r;
+      function C() { r = useResource({ key: 'reg-log', fetcher: async () => 'x' }); return null; }
+      mount(C);
+      await act(async () => { await wait(10); });
+      assert.strictEqual(r.data, 'x');
+      assert.strictEqual(logSpy.mock.callCount(), 0);
+    } finally {
+      logSpy.mock.restore();
+    }
+  });
+});

@@ -49,7 +49,7 @@ yarn add react-hook-lab
 pnpm add react-hook-lab
 ```
 
-*Note: `react` (v16.8+) is a peer dependency and must be installed in your project.*
+*Note: `react` (v16.8+) is a peer dependency and must be installed in your project. Every hook, including `useSharedState` and `useResource`, works on React 16.8 through 19.*
 
 ---
 
@@ -141,7 +141,7 @@ function UserProfile({ userId }) {
 ```
 
 #### `useAsyncDebounce`
-Debounce an asynchronous callback. Useful for preventing spam API calls when a user types in an autocomplete search box. Returns `{ result, loading, error }`.
+Debounce an asynchronous callback. Useful for preventing spam API calls when a user types in an autocomplete search box. Returns `{ result, loading, error }`. Always pass a `dependencies` array listing the values the callback reads; without it the callback runs once after mount.
 ```tsx
 import { useAsyncDebounce } from "react-hook-lab";
 
@@ -561,7 +561,7 @@ function Resizable() {
 ```
 
 #### `useWidth`
-Track the global inner window width dynamically.
+Track the global inner window width dynamically. Returns `0` on the first render (server and client, so hydration matches) and the real width right after mount.
 ```tsx
 import { useWidth } from "react-hook-lab";
 
@@ -728,7 +728,7 @@ function CookieBanner() {
 ```
 
 #### `useLocalStorage`
-Synchronize state with `localStorage`. Safely handles JSON parsing and server-side rendering hydration.
+Synchronize state with `localStorage`. Safely handles JSON parsing and server-side rendering hydration: the first render returns the default value (matching the server) and the stored value is applied right after mount. Inline object/array defaults are safe.
 ```tsx
 import { useLocalStorage } from "react-hook-lab";
 
@@ -744,7 +744,7 @@ function Settings() {
 ```
 
 #### `useSessionStorage`
-Synchronize state with `sessionStorage`. Survives page reloads but clears when the tab is closed.
+Synchronize state with `sessionStorage`. Survives page reloads but clears when the tab is closed. Like `useLocalStorage`, the first render returns the default value and the stored value is applied right after mount.
 ```tsx
 import { useSessionStorage } from "react-hook-lab";
 

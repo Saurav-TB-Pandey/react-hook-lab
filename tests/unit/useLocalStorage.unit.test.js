@@ -111,3 +111,49 @@ test('useLocalStorage synchronizes with cross-tab storage events', () => {
 
   assert.equal(latestState[0], 'light');
 });
+
+test('useLocalStorage does not loop with an inline object/array default', () => {
+  setGlobal('window', {});
+  setGlobal('localStorage', createStorage({ list: JSON.stringify([1, 2]) }));
+  let renders = 0;
+  let latestState;
+
+  function TestComponent() {
+    renders++;
+    latestState = useLocalStorage('list', []); // new [] every render
+    return null;
+  }
+
+  act(() => {
+    TestRenderer.create(React.createElement(TestComponent));
+  });
+
+  assert.deepEqual(latestState[0], [1, 2]);
+  assert.ok(renders < 5, `expected a handful of renders, got ${renders}`);
+});
+
+test('useLocalStorage resets to the default when storage is cleared in another tab', () => {
+  const listeners = {};
+  const storage = createStorage({ theme: JSON.stringify('dark') });
+  setGlobal('window', {
+    addEventListener: (name, fn) => { listeners[name] = fn; },
+    removeEventListener: (name) => { delete listeners[name]; },
+  });
+  setGlobal('localStorage', storage);
+  let latestState;
+
+  function TestComponent() {
+    latestState = useLocalStorage('theme', 'light');
+    return null;
+  }
+
+  act(() => {
+    TestRenderer.create(React.createElement(TestComponent));
+  });
+  assert.equal(latestState[0], 'dark');
+
+  act(() => {
+    listeners.storage({ key: null, newValue: null, storageArea: storage });
+  });
+  assert.equal(latestState[0], 'light');
+});
