@@ -370,6 +370,10 @@ export function useIndexedDB<T>(
   useEffect(() => {
     if (!enabled) return;
 
+    // Open the cross-tab channel on mount. It used to be created lazily on the first write,
+    // so a tab that only read values never received updates made in other tabs.
+    getBroadcastChannel();
+
     return subscribeLocal<T | typeof REMOVED>(ck, (incoming) => {
       if (incoming === REMOVED) {
         setState({ status: "ready", value: resolveInitial(), error: null });

@@ -218,3 +218,63 @@ test('useIndexedDB', async (t) => {
     assert.strictEqual(mockDbStore.get('testStore::testKeyEnabled'), 'db-value');
   });
 });
+
+test('useIndexedDB receives cross-tab updates in a tab that has never written', async () => {
+  __resetIndexedDBForTests();
+  setupMockIndexedDB();
+
+  // Recording BroadcastChannel mock so the test can deliver messages from "another tab".
+  const channels = [];
+  class RecordingBroadcastChannel {
+    constructor(name) {
+      this.name = name;
+      this.listeners = new Set();
+      channels.push(this);
+    }
+    postMessage() {}
+    addEventListener(type, fn) {
+      if (type === 'message') this.listeners.add(fn);
+    }
+    removeEventListener(type, fn) {
+      this.listeners.delete(fn);
+    }
+    close() {
+      this.closed = true;
+    }
+    deliver(data) {
+      this.listeners.forEach((fn) => fn({ data }));
+    }
+  }
+  setGlobal('BroadcastChannel', RecordingBroadcastChannel);
+  createIndexedDB({ dbName: 'syncDB', stores: ['prefs'] });
+
+  let latest;
+  function ReaderOnly() {
+    latest = useIndexedDB('prefs', 'theme', 'light'); // reads, never writes
+    return null;
+  }
+
+  let root;
+  act(() => {
+    root = TestRenderer.create(React.createElement(ReaderOnly));
+  });
+  await act(async () => {
+    await wait(50);
+  });
+  assert.strictEqual(latest[0], 'light');
+
+  const channel = channels.find((c) => c.name === 'useIndexedDB:syncDB' && !c.closed);
+  assert.ok(channel, 'the hook should open the cross-tab channel on mount, before any write');
+
+  act(() => {
+    channel.deliver({ type: 'set', storeName: 'prefs', key: 'theme', value: 'dark', tabId: 'other-tab' });
+  });
+  assert.strictEqual(latest[0], 'dark');
+
+  act(() => {
+    channel.deliver({ type: 'remove', storeName: 'prefs', key: 'theme', tabId: 'other-tab' });
+  });
+  assert.strictEqual(latest[0], 'light');
+
+  act(() => root.unmount());
+});
