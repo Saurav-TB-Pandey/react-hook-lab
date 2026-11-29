@@ -11,8 +11,12 @@ on:
       - "tsconfig.json"
       - ".npmignore"
       - "README.md"
+      - ".github/workflows/publish.yml"
+  # Manual trigger (Actions tab -> "Build & Publish" -> Run workflow). The version check below
+  # still prevents re-publishing a version that is already on npm.
+  workflow_dispatch:
 
-# Least privilege: read the repo, plus an OIDC token for npm provenance.
+# Least privilege: read the repo, plus an OIDC token for npm trusted publishing + provenance.
 permissions:
   contents: read
   id-token: write
@@ -24,6 +28,8 @@ concurrency:
 
 jobs:
   build-and-publish:
+    # Only ever publish from master, even when started manually from another branch.
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -35,8 +41,12 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "20"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
+
+      # npm trusted publishing (OIDC) requires npm >= 11.5.1. Pinned for reproducibility.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.2
 
       - name: Install dependencies
         run: npm ci
@@ -61,11 +71,11 @@ jobs:
         if: steps.version.outputs.should_publish == 'true'
         run: npm test
 
+      # Authenticates with npm via OIDC trusted publishing (configured on npmjs.com for this
+      # repository and publish.yml), so no long-lived NPM_TOKEN secret is needed.
       - name: Publish package
         if: steps.version.outputs.should_publish == 'true'
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Trigger Release Publisher
         if: steps.version.outputs.should_publish == 'true'
