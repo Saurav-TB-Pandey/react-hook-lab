@@ -109,6 +109,112 @@ test('useResource (v2 hardened)', async (t) => {
     act(() => { root.update(React.createElement(Component)); });
   }
 
+  for (const batched of [false, true]) {
+    await t.test(`registry supports 201 active keys (${batched ? 'batched' : 'incremental'})`, async () => {
+      const resources = new Map();
+      const roots = [];
+      const fetcher = async () => 'unused';
+
+      function Consumer({ resourceKey, consumerId = resourceKey, gcTime = 300000 }) {
+        const resource = useResource({ key: resourceKey, fetcher, enabled: false, initialData: resourceKey, gcTime });
+        resources.set(consumerId, resource);
+        return React.createElement('span', null, resource.data);
+      }
+
+      try {
+        if (batched) {
+          act(() => {
+            roots.push(TestRenderer.create(React.createElement(React.Fragment, null,
+              Array.from({ length: 201 }, (_, index) => React.createElement(Consumer, {
+                key: index, resourceKey: `active-${index}`,
+              }))
+            )));
+          });
+        } else {
+          for (let index = 0; index < 201; index++) {
+            act(() => {
+              roots.push(TestRenderer.create(React.createElement(Consumer, { resourceKey: `active-${index}` })));
+            });
+          }
+        }
+
+        for (let index = 0; index < 201; index++) {
+          assert.strictEqual(resources.get(`active-${index}`).data, `active-${index}`);
+        }
+
+        if (batched) {
+          await act(async () => {
+            roots[0].update(React.createElement(React.Fragment, null,
+              Array.from({ length: 201 }, (_, index) => React.createElement(Consumer, {
+                key: index, resourceKey: `active-${index}`, gcTime: 60000,
+              }))
+            ));
+          });
+        }
+
+        await act(async () => {
+          roots.push(TestRenderer.create(React.createElement(React.Fragment, null,
+            [0, 200].map((index) => React.createElement(Consumer, {
+              key: index, resourceKey: `active-${index}`, consumerId: `duplicate-${index}`,
+            }))
+          )));
+        });
+        act(() => {
+          resources.get('active-0').set('updated-first');
+          resources.get('duplicate-200').set('updated-last');
+        });
+        assert.strictEqual(resources.get('duplicate-0').data, 'updated-first');
+        assert.strictEqual(resources.get('active-200').data, 'updated-last');
+      } finally {
+        act(() => roots.forEach((root) => root.unmount()));
+        __resetResourceRegistryForTests();
+      }
+    });
+  }
+
+  await t.test('registry evicts inactive keys while protecting a cached key acquired in the same batch', async () => {
+    const resources = new Map();
+    const roots = [];
+    const fetcher = async () => 'unused';
+
+    function Consumer({ resourceKey, consumerId = resourceKey }) {
+      const resource = useResource({ key: resourceKey, fetcher, enabled: false, initialData: 'initial' });
+      resources.set(consumerId, resource);
+      return React.createElement('span', null, resource.data);
+    }
+
+    try {
+      for (const resourceKey of ['reacquired', 'evictable']) {
+        let root;
+        act(() => { root = TestRenderer.create(React.createElement(Consumer, { resourceKey })); });
+        act(() => { resources.get(resourceKey).set('cached'); });
+        act(() => root.unmount());
+      }
+      await act(async () => {
+        roots.push(TestRenderer.create(React.createElement(React.Fragment, null,
+          ...Array.from({ length: 200 }, (_, index) => React.createElement(Consumer, {
+            key: index, resourceKey: `active-${index}`,
+          })),
+          React.createElement(Consumer, { key: 'reacquired', resourceKey: 'reacquired' })
+        )));
+      });
+      act(() => {
+        roots.push(TestRenderer.create(React.createElement(React.Fragment, null,
+          React.createElement(Consumer, { resourceKey: 'reacquired', consumerId: 'duplicate' }),
+          React.createElement(Consumer, { resourceKey: 'evictable' })
+        )));
+      });
+      assert.strictEqual(resources.get('reacquired').data, 'cached');
+      assert.strictEqual(resources.get('duplicate').data, 'cached');
+      assert.strictEqual(resources.get('evictable').data, 'initial');
+      act(() => resources.get('duplicate').set('shared'));
+      assert.strictEqual(resources.get('reacquired').data, 'shared');
+    } finally {
+      act(() => roots.forEach((root) => root.unmount()));
+      __resetResourceRegistryForTests();
+    }
+  });
+
   await t.test('1. Component unmounts while siblings use it -> Fetch not aborted', async () => {
     let fetchCount = 0;
     const fetcher = async (signal) => {

@@ -43,6 +43,8 @@ tests/
 
 ## 2. Test Execution Commands
 
+Resource registry regressions in `unit/useResource.unit.test.js` cover 201 active keys mounted incrementally or in one batch, subscription-effect restarts, shared updates above capacity, inactive-entry eviction, and cached entries reacquired before subscription.
+
 > [!IMPORTANT]
 > Runtime tests import the **compiled** package (`require('../..')` resolves to `dist/`). Run `npm run build` after changing anything in `src/`, otherwise the tests silently exercise the previous build.
 

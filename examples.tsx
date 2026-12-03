@@ -96,6 +96,7 @@ export function ReactHookLabExamples() {
 
   const resource = useResource({
     key: "example-resource",
+    gcTime: 300000,
     fetcher: async () => {
       await new Promise(r => setTimeout(r, 1000));
       return "Fetched Resource Data!";

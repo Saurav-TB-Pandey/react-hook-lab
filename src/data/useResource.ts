@@ -98,11 +98,20 @@ function configureResourceRegistry(options: { maxEntries?: number }) {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const registry = new Map<string, ResourceController<any>>();
+let evictionScheduled = false;
+
+function scheduleEviction() {
+  if (registry.size <= registryMaxEntries || evictionScheduled) return;
+  evictionScheduled = true;
+  void Promise.resolve().then(() => {
+    evictionScheduled = false;
+    evictIfNecessary();
+  });
+}
 
 function evictIfNecessary() {
   if (registry.size <= registryMaxEntries) return;
 
-  // Evict LRU zero-subscriber entries
   for (const [key, ctrl] of registry.entries()) {
     if (ctrl.subscriberCount === 0) {
       if (ctrl.gcTimer) clearTimeout(ctrl.gcTimer);
@@ -119,7 +128,6 @@ function getOrCreateController<T>(
 ): ResourceController<T> {
   if (!registry.has(compositeKey)) {
     registry.set(compositeKey, new ResourceController<T>(compositeKey, initialData));
-    evictIfNecessary();
   }
   return registry.get(compositeKey) as ResourceController<T>;
 }
@@ -205,6 +213,7 @@ class ResourceController<T> {
 
     this.subscribers.add(sub);
     this.subscriberCount++;
+    scheduleEviction();
 
     return () => {
       this.subscribers.delete(sub);
@@ -516,6 +525,8 @@ function useResourceIndexedDBController<T>(
 /**
  * A highly optimized hook for data fetching, caching, and state management.
  * Provides automatic background fetching, polling, persistence, tab-synchronization, and optimistic mutations.
+ * The registry has a soft limit of 200 entries. Capacity eviction runs after subscription effects
+ * settle and only removes controllers with no subscribers; active controllers are retained.
  *
  * @template T The type of data managed by the resource.
  * @param config Configuration options for the resource, including the unique key and fetcher function.
