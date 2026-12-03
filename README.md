@@ -32,6 +32,7 @@ A robust, strictly-typed, and lightweight collection of reusable React hooks.
   - [💾 State Management Hooks](#-state-management-hooks)
   - [🐛 Debugging Hooks](#-debugging-hooks)
 - [Browser Compatibility](#browser-compatibility)
+- [Release automation](#release-automation)
 - [Contributing](#contributing)
 
 ---
@@ -929,6 +930,18 @@ console.log(deepEqual(map1, map2)); // true
 *Polyfills may be required for legacy environments (like Internet Explorer 11).*
 
 ---
+
+## Release automation
+
+The `Build & Publish` workflow publishes from `master` using npm trusted publishing and provenance. npm can accept an upload before the version is publicly available. The separate notification job references the `npm-notification` environment, configured in GitHub repository **Settings > Environments** with a **3-minute wait timer**. This delay happens before the runner starts and does not consume billable runner time; it applies to automatic and manual notifications. The wait timer is an environment setting, not a YAML sleep step, and must be configured if the workflow is copied to another repository.
+
+After the wait, the job uses Node 24 and checks the exact version directly against the public registry without the npm CLI cache: up to 20 attempts, a 15-second pause after each unsuccessful request before retrying, and a 10-second timeout per request. It stops polling as soon as the version is verified. The 15-minute job timeout is a maximum runtime, not an additional delay. HTTP/network errors are reported while waiting.
+
+If verification still times out, the downstream release publisher is not triggered. Check registry availability before retrying; do not bump the version or republish merely because notification failed. Once the release is visible, use the workflow's manual `notify_only` input with the existing version to send its notification without publishing again:
+
+```bash
+gh workflow run publish.yml --repo Saurav-TB-Pandey/react-hook-lab --ref master -f notify_only=true -f version=1.15.1
+```
 
 ## 🤝 Contributing
 

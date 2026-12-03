@@ -14,7 +14,7 @@ tests/
 │   ├── deepEqual.unit.test.js
 │   ├── useAsync.unit.test.js
 │   ├── useDebounce.unit.test.js
-│   └── ... (42 test files)
+│   └── ... (43 test files)
 ├── integration/              # Multi-hook composite workflow tests
 │   ├── asyncSearchTimeoutRetry.integration.test.js
 │   ├── autosaveStorageDebounce.integration.test.js
@@ -44,6 +44,8 @@ tests/
 ## 2. Test Execution Commands
 
 Resource registry regressions in `unit/useResource.unit.test.js` cover 201 active keys mounted incrementally or in one batch, subscription-effect restarts, shared updates above capacity, inactive-entry eviction, and cached entries reacquired before subscription.
+
+Release verification tests in `unit/verifyPublishedVersion.unit.test.js` cover delayed npm availability beyond six attempts, 15-second retry pauses, bounded retries, request timeouts, transient failures, exact metadata matching, input validation, and Actions output gating. They use mocked registry responses and perform no publishing or network requests. Run them with `node --test tests/unit/verifyPublishedVersion.unit.test.js` on Node 18+ (CI uses Node 24). The separate 3-minute pre-run delay is configured on GitHub's `npm-notification` environment and is not simulated by these unit tests.
 
 > [!IMPORTANT]
 > Runtime tests import the **compiled** package (`require('../..')` resolves to `dist/`). Run `npm run build` after changing anything in `src/`, otherwise the tests silently exercise the previous build.
