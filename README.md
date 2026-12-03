@@ -578,6 +578,8 @@ function View() {
 #### `useResource` 🚀 *(New)*
 The ultimate hook for data fetching, server-state management, and optimistic mutations. It combines SWR (Stale-While-Revalidate) caching strategies with our `useSharedState` and `useIndexedDB` primitives, giving you cross-tab synchronization and offline disk persistence automatically!
 
+The resource registry has a soft limit of 200 entries: active resources are retained even above that limit. Capacity eviction runs after subscription effects settle and removes only entries with no subscribers. Otherwise, unused entries remain until `gcTime` expires (default: five minutes).
+
 ```tsx
 import { useResource } from "react-hook-lab";
 
