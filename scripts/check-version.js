@@ -6,7 +6,7 @@
  *   package.json version was not bumped.
  *
  * `--against-npm` mode (publish workflow):
- *   Compares package.json version with the latest version on the npm registry.
+ *   Checks whether package.json's exact version appears in the registry's published versions.
  *   Writes `should_publish=true|false` and `version=<x.y.z>` to $GITHUB_OUTPUT.
  *   An already-published version is skipped (not an error), so README-only
  *   pushes don't fail the workflow.

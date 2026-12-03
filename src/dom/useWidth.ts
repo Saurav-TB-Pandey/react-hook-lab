@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
  * Tracks the global inner window width dynamically.
  * Automatically handles window resize events, debounced by 150ms to prevent performance thrashing.
  *
- * @returns The current `window.innerWidth` in pixels.
+ * @returns Zero on SSR and the first client render, then window.innerWidth in pixels after mount.
  *
  * @example
  * ```tsx

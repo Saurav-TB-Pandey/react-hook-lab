@@ -66,6 +66,8 @@ export interface UseFullscreenReturn<T extends HTMLElement> {
  * A hook that provides a robust, cross-browser compatible way to make any DOM element fullscreen.
  *
  * It manages the native Browser Fullscreen API and tracks the active fullscreen state for the target element.
+ * SSR and the first client render return isFullscreen false and error null. With no attached ref,
+ * controls target document.documentElement. Transition failures are stored in error rather than rethrown.
  *
  * @template T - The HTML element type the ref will be attached to.
  * @returns {UseFullscreenReturn<T>} Object containing the ref to attach, state variables, and control methods.

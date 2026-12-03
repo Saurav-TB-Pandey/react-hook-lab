@@ -1,7 +1,17 @@
 const fs = require('node:fs');
 const { setTimeout: sleep } = require('node:timers/promises');
 
-/** Waits for exact package metadata to become visible on the public npm registry. */
+/**
+ * Waits for exact name/version metadata on the public npm registry. Does not publish anything.
+ * @param {string} name - npm package name, optionally scoped.
+ * @param {string} version - Exact release version, optionally with a prerelease suffix.
+ * @param {object} [options={}] - Injectable fetchImpl, wait, and log functions plus retry limits.
+ * @param {number} [options.attempts=20] - Maximum number of registry requests.
+ * @param {number} [options.intervalMs=15000] - Wait between failed attempts; no delay before the first request.
+ * @param {number} [options.timeoutMs=10000] - Abort timeout per request.
+ * @returns {Promise<string>} The verified version.
+ * @throws Rejects for invalid inputs or exhausted verification attempts.
+ */
 async function verifyPublishedVersion(name, version, options = {}) {
   if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name)) {
     throw new Error('Invalid npm package name.');
@@ -50,7 +60,12 @@ async function verifyPublishedVersion(name, version, options = {}) {
   );
 }
 
-/** Resolves the release version and exposes it to Actions only after registry verification. */
+/**
+ * Verifies the release version, then writes it to GITHUB_OUTPUT when configured.
+ * @param {object} [env=process.env] - Version precedence: PUBLISHED_VERSION, INPUT_VERSION, then package.json.
+ * @param {Function} [verify=verifyPublishedVersion] - Async verification function accepting name and version.
+ * @returns {Promise<void>} Resolves after verification and output; rejects on verification or file-write errors.
+ */
 async function main(env = process.env, verify = verifyPublishedVersion) {
   const pkg = require('../package.json');
   const version = env.PUBLISHED_VERSION || env.INPUT_VERSION || pkg.version;

@@ -9,9 +9,11 @@ export interface UseIntervalReturn {
 
 /**
  * A declarative `setInterval` hook that safely handles cleanup and React's closure staleness issues.
+ * Starts after mount and restarts when delay changes. SSR creates no timer. isRunning() reads
+ * the current timer handle without subscribing the component to running-state changes.
  *
  * @param callback - The function to execute.
- * @param delay - The delay in milliseconds.
+ * @param delay - Required delay in milliseconds, passed to setInterval without range validation; null is not a pause API.
  * @returns Object containing methods to stop, start, restart, and check the running status of the interval.
  *
  * @example

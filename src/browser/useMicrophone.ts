@@ -24,8 +24,11 @@ export interface UseMicrophoneReturn {
 /**
  * A React hook for accessing, monitoring, and recording from the user's microphone.
  * Provides real-time audio volume levels (throttled to 10fps for performance) and audio recording functionality.
+ * Starts idle with null stream/error/recording, audioLevel 0, and isRecording false on SSR and first render.
+ * requestMicrophone starts acquisition manually. audioLevel is a rounded 0-100 frequency-bin average.
+ * startRecording returns whether recording started; cleanup stops acquired tracks and revokes recording URLs.
  *
- * @param {MediaStreamConstraints} constraints - The media constraints to apply when requesting the microphone (e.g., `{ audio: true }`).
+ * @param {MediaStreamConstraints} constraints - Constraints for requestMicrophone, defaulting to `{ audio: true }`.
  * @returns {UseMicrophoneReturn} An object containing the audio stream, volume level, recording blobs, and control functions.
  */
 export function useMicrophone(

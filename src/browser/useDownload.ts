@@ -34,7 +34,10 @@ export interface UseDownloadReturn {
 
 /**
  * Downloads a Blob, plain string, JSON-serializable object, or remote URL.
- * It dynamically handles fetching remote/relative URLs or generating text/JSON blobs on the fly.
+ * Strings starting with http://, https://, or / are fetched with fetchOptions; other strings
+ * (including ./ paths) become text blobs. Objects are JSON-stringified, and Blob inputs are used directly.
+ * SSR and the first client render return idle with a null error. download resolves true after
+ * triggering the browser download, not after the file is saved; failures resolve false and set error.
  *
  * @returns Object containing the current download `status`, any `error` message, and the `download` execution function.
  *

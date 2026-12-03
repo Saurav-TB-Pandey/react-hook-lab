@@ -9,9 +9,10 @@ export interface ElementSize {
 /**
  * Tracks the width and height of an HTML element in real-time.
  * Uses `ResizeObserver` under the hood.
+ * SSR and the first client render return zero dimensions; they remain zero if observation is unavailable.
  *
  * @param ref - The React ref attached to the element you want to measure.
- * @returns Object containing the exact `width` and `height` in pixels.
+ * @returns The most recently observed content-rectangle width and height in pixels.
  *
  * @example
  * ```tsx

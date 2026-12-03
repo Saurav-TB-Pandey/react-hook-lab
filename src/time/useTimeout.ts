@@ -9,10 +9,12 @@ export interface UseTimeoutReturn {
 
 /**
  * A declarative `setTimeout` hook that safely handles cleanup.
+ * Starts after mount and restarts when delay changes. SSR creates no timer. isActive() reads
+ * the current timer handle without subscribing the component to active-state changes.
  *
  * @param callback - The function to execute.
- * @param delay - The delay in milliseconds.
- * @returns Object containing methods to stop, start, restart, and check the active status of the timeout.
+ * @param delay - Required delay in milliseconds, passed to setTimeout without range validation; null is not a pause API.
+ * @returns Object containing start, clear, restart, and isActive methods.
  *
  * @example
  * ```tsx

@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
 
 /**
- * A React hook that safely returns the user's local timezone (e.g., "America/New_York").
- * It is SSR-safe and guarantees hydration matches by initializing to `null` on the server.
+ * Reads the local timezone from Intl.DateTimeFormat after mount (e.g., "America/New_York").
+ * SSR and the first client render return null. The client requires a working Intl.DateTimeFormat;
+ * exceptions from that API are not caught by this hook.
  *
- * @returns {string | null} The timezone string from `Intl.DateTimeFormat`, or `null` during server-side rendering.
+ * @returns {string | null} The resolved timezone, or null before the mount effect runs.
  */
 export function useTimezone(): string | null {
   const [timezone, setTimezone] = useState<string | null>(null);

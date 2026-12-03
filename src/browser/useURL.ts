@@ -46,17 +46,17 @@ export interface UseURLReturn {
   depth: number;
   /** The pathname of the previous URL before the last navigation, or null if initial */
   previous: string | null;
-  /** True if the user has navigated away from the previous path in this session */
+  /** True when a previous observed pathname exists and differs from the current pathname. */
   changed: boolean;
   /** True if the current pathname is the root ("/") */
   isHome: boolean;
   /** True if the protocol is "https:" */
   isSecure: boolean;
-  /** Reserved for future cross-domain navigation checks */
+  /** Reserved for future cross-domain navigation checks; currently always false. */
   isExternal: boolean;
   /** An array of progressively built breadcrumbs up to the current path */
   breadcrumbs: Breadcrumb[];
-  /** A timestamp (ms) of exactly when the URL last changed */
+  /** Timestamp (ms) of the latest observed pathname change; search/hash-only changes do not update it. Initially 0. */
   timestamp: number;
 }
 
@@ -143,7 +143,7 @@ function buildBreadcrumbs(segments: string[]): Breadcrumb[] {
 
 /**
  * The master parsing function that shreds a raw URL string into the complete `UseURLReturn` structure.
- * Guaranteed not to throw; falls back to default empty fields if the URL is completely invalid.
+ * Invalid URL construction falls back to default empty fields; other parser operations are not caught.
  * @param href - The full URL string to parse
  * @returns The parsed URL object omitting react-specific tracking metadata
  */
@@ -219,7 +219,10 @@ function setupHistoryListeners() {
  * A highly optimized hook that provides complete, deeply-parsed information about the current browser URL.
  * It automatically reacts to programmatic navigation (pushState/replaceState),
  * back/forward buttons (popstate), and hash changes without needing an external routing library.
- * It is fully SSR safe and highly optimized with `useMemo` to prevent unnecessary downstream re-renders.
+ * SSR and the first client render use empty URL strings/collections, null previous/filename/extension,
+ * zero depth/timestamp, isHome true, other flags false, and a single Home breadcrumb.
+ * The real URL is read after mount. Memoization preserves the result while rawHref is unchanged;
+ * navigation metadata tracks pathname changes rather than query/hash-only changes.
  *
  * @returns {UseURLReturn} A stable object containing the parsed URL data and navigation metadata.
  *

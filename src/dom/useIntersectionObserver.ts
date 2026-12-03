@@ -10,18 +10,18 @@ export interface UseIntersectionObserverReturn {
 }
 
 /**
- * Detects whether a DOM element is currently visible in the viewport.
+ * Tracks whether an element intersects the configured root (the viewport by default).
  * Ideal for lazy loading images, infinite scrolling, or triggering animations on scroll.
+ * SSR and the first client render return isIntersecting false and entry undefined.
  *
  * @param ref - The React ref attached to the element to observe.
- * @param options - Standard IntersectionObserverInit options (threshold, rootMargin, etc.).
- * @returns The latest `IntersectionObserverEntry` or `null`.
+ * @param options - threshold defaults to 0, root to null, rootMargin to "0px", and freezeOnceVisible to false.
+ * @returns An object with isIntersecting and the latest entry, which is undefined until observed.
  *
  * @example
  * ```tsx
  * const ref = useRef(null);
- * const entry = useIntersectionObserver(ref, { threshold: 0.1 });
- * const isVisible = !!entry?.isIntersecting;
+ * const { isIntersecting: isVisible } = useIntersectionObserver(ref, { threshold: 0.1 });
  * return <img ref={ref} src={isVisible ? src : placeholder} />;
  * ```
  */

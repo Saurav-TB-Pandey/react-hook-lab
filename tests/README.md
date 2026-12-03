@@ -45,6 +45,10 @@ tests/
 
 Resource registry regressions in `unit/useResource.unit.test.js` cover 201 active keys mounted incrementally or in one batch, subscription-effect restarts, shared updates above capacity, inactive-entry eviction, and cached entries reacquired before subscription.
 
+Clear/GC regressions cover mounted consumers across memory, disabled persistence, shared, and IndexedDB caches; consumers mounting after clear; pending initial/background fetch resolution/rejection; queued retry cancellation; mutation cleanup; `clearAll()`; persistence failure recovery; and old GC callbacks retaining replacement controllers. Compatibility checks preserve displayed data, object identity, timestamps, and settled success/error state after clear, and verify that `reset()` still explicitly empties live data. Garbage collection also cancels unused pending requests without affecting later consumers.
+
+Documentation changes must keep JSDoc contracts and examples aligned with these runtime/type tests. For a documentation-only audit, compare executable code and public signatures with the starting state, run the normal validation/build, and inspect regenerated declaration comments. Do not change behavior merely to match an outdated comment.
+
 Release verification tests in `unit/verifyPublishedVersion.unit.test.js` cover delayed npm availability beyond six attempts, 15-second retry pauses, bounded retries, request timeouts, transient failures, exact metadata matching, input validation, and Actions output gating. They use mocked registry responses and perform no publishing or network requests. Run them with `node --test tests/unit/verifyPublishedVersion.unit.test.js` on Node 18+ (CI uses Node 24). The separate 3-minute pre-run delay is configured on GitHub's `npm-notification` environment and is not simulated by these unit tests.
 
 > [!IMPORTANT]

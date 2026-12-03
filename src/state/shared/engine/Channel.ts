@@ -37,7 +37,7 @@ export class Channel {
   }
 
   /**
-   * Returns whether BroadcastChannel is available.
+   * Returns whether construction created a BroadcastChannel; close() does not reset this flag.
    */
   get isSupported(): boolean {
     return this.channel !== null;

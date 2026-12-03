@@ -5,8 +5,10 @@ import { deepClone } from "../utils/deepClone";
  * Deep-clones `value`, but skips the clone entirely and returns the
  * previous result if `value` is reference-identical to the last render.
  * Combine with your own shallow-diffing upstream for maximum benefit.
+ * In-place mutations of the same input are not detected. Cloning occurs during render, including SSR,
+ * and inherits deepClone's supported-type limits and unchanged DOM-element references.
  *
- * @param value The value to safely deep-clone
+ * @param value The value to clone using deepClone's supported types.
  * @returns A deep-cloned value (stable reference across renders where `value` itself hasn't changed)
  */
 export function useDeepClone<T>(value: T): T {

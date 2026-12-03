@@ -24,6 +24,7 @@ export interface UsePipResult {
    * Automatically copies stylesheets from the main document into the PIP window.
    * @param {UsePipOptions} [options] - Configuration options like width and height.
    * @returns {Promise<Window | undefined>} A promise resolving to the newly created PIP Window, or undefined if unsupported.
+   * @throws Rejects if the browser window request or setup fails; call from an appropriate user interaction.
    */
   openPip: (options?: UsePipOptions) => Promise<Window | undefined>;
   /** Closes the currently active Picture-in-Picture window, if one exists. */
@@ -47,6 +48,8 @@ type WindowWithPip = Window &
 /**
  * Hook to portal React components into a separate Document Picture-in-Picture window.
  * It manages the lifecycle, styling inheritance, and state of the PIP window.
+ * SSR and the first client render report isSupported/isOpen false and Pip renders null.
+ * Support is detected after mount; openPip is an explicit request, not automatic on rendering Pip.
  *
  * @returns {UsePipResult} Object containing state and methods to manage the PIP window.
  *

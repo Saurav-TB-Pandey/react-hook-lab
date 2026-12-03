@@ -35,11 +35,11 @@ export interface UseRenderReasonOptions {
   warnThreshold?: number;
   /** Sliding window size in ms for frequency detection. Default: 1000. */
   warnWindowMs?: number;
-  /** Whether to print a formatted console.group report. Default: dev-only. */
+  /** Prints reports; defaults to false only when process.env.NODE_ENV is "production", otherwise true. */
   logToConsole?: boolean;
   /** Called on every render (after the first) with the full diagnostic info. */
   onRender?: (info: RenderReasonInfo) => void;
-  /** Automatically detect and track changes in consumed Contexts. Default: true. */
+  /** Best-effort context inspection through private React internals; may be unavailable by React version. Default: true. */
   trackContexts?: boolean;
 }
 
@@ -153,7 +153,7 @@ function extractContextChanges(deep: boolean): PropChange[] {
  * you want tracked, and it classifies every change:
  *
  *  - primitive changed              → the value genuinely changed
- *  - reference changed, value SAME  → new object/array/function identity,
+ *  - reference changed, value SAME  → new object/array identity,
  *                                      but the content is identical — usually
  *                                      fixable with useMemo/useCallback
  *  - reference changed, value diff  → a real change to an object/array
@@ -162,14 +162,20 @@ function extractContextChanges(deep: boolean): PropChange[] {
  * It also flags three things most re-render debugging misses entirely:
  *  - "wasted" renders — nothing tracked changed, so the parent likely
  *    re-rendered unnecessarily and dragged this component with it
- *  - Context changes — automatically peeks into the React Fiber to detect
- *    and classify any changes in consumed Contexts (no setup required)
+ *  - Context changes — best-effort inspection of private React Fiber internals;
+ *    availability and accuracy depend on the React version and renderer
  *  - "suspiciously frequent" renders — more renders than `warnThreshold`
  *    within `warnWindowMs`, a strong signal of a re-render loop
  *
- * This hook is completely zero-overhead in production!
- * When `process.env.NODE_ENV === 'production'`, it automatically skips
- * all tracking logic unless explicitly overridden, ensuring your app stays fast.
+ * With neither console logging nor onRender enabled, value/context comparisons are skipped.
+ * Render counting, timestamps, refs, and effects still run. Console logging defaults off only
+ * when process.env.NODE_ENV is "production"; logs may include unredacted watched values.
+ * On the first render (including SSR), renderCount is 1, changes is empty, and msSinceLastRender is null.
+ *
+ * @param componentName - Label used in returned diagnostics and console reports.
+ * @param watched - Props/state values to compare against the last committed render.
+ * @param options - Comparison, logging, context, callback, and frequency-threshold settings.
+ * @returns Diagnostics for this render; onRender and logging run after commits, skipping the initial mount.
  *
  * @example
  * function ProductCard({ id, name, price, onAdd }: Props) {

@@ -19,16 +19,18 @@ export interface UseResizeObserverReturn {
 /**
  * Reacts to changes in a DOM element's dimensions using the native ResizeObserver API.
  * Similar to `useElementSize`, but returns the full `ResizeObserverEntry` for advanced use cases.
+ * SSR and the first client render return zero dimensions and entry undefined. Reported width/height
+ * always come from contentRect, even when options.box selects a different observed box.
  *
  * @param ref - The React ref attached to the element.
- * @param options - Native ResizeObserver options.
- * @returns The latest `ResizeObserverEntry` or `null`.
+ * @param options - box selects the observed box and defaults to "content-box".
+ * @returns An object with width, height, size, and the latest entry (undefined until observed).
  *
  * @example
  * ```tsx
  * const ref = useRef(null);
- * const entry = useResizeObserver(ref);
- * return <div ref={ref}>Width: {entry?.contentRect.width}</div>;
+ * const { width, entry } = useResizeObserver(ref);
+ * return <div ref={ref}>Width: {width}</div>;
  * ```
  */
 export function useResizeObserver<T extends HTMLElement>(

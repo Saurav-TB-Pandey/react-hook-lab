@@ -11,6 +11,7 @@ export interface UseBooleanReturn {
 /**
  * Easily manage a boolean state with dedicated `setTrue`, `setFalse`, and `toggle` methods.
  * Prevents needing to write `() => setX(true)` all over your components.
+ * SSR and the first client render use initialValue; modifier callbacks have stable identities.
  *
  * @param initialValue - The initial boolean state (default: false).
  * @returns Object containing the current `value` and strict modifier functions.

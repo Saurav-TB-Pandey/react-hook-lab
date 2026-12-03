@@ -3,17 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 /**
  * Configuration passed to `createIndexedDB()`.
  *
- * NOTE: this module manages a single global IndexedDB connection. Calling
- * `createIndexedDB()` more than once replaces the previous configuration
- * for any *future* connection attempts, but it will NOT reopen an
- * already-open connection with a different name/version. If you need more
- * than one database in the same app, namespace your stores within a single
- * database instead of calling `createIndexedDB()` multiple times.
+ * This module shares one connection/configuration. Calling createIndexedDB again replaces the
+ * configuration and closes the previous connection (including one still opening); the next
+ * database operation opens the configured database. Use stores within one database when multiple
+ * data collections must coexist. Reconfiguration does not itself rerun mounted hooks' read effects.
  */
 export interface IndexedDBConfig {
   /** Name of the IndexedDB database. */
   dbName: string;
-  /** Schema version. Bump this whenever `stores` changes. */
+  /** Schema version, default 1. Bump to create newly registered stores during an upgrade. */
   version?: number;
   /** Object store names to create (out-of-line keys, no keyPath). */
   stores: string[];
@@ -24,7 +22,7 @@ export type IndexedDBStatus = "idle" | "loading" | "ready" | "error";
 export interface IndexedDBMeta {
   status: IndexedDBStatus;
   error: Error | null;
-  /** Deletes the record from IndexedDB and resets local state to initialValue. */
+  /** Deletes the record, resets same-tab values to their initialValue, and broadcasts removal. Rejects on failure. */
   remove: () => Promise<void>;
 }
 
@@ -41,13 +39,14 @@ let dbConnectionPromise: Promise<IDBDatabase> | null = null;
 
 /**
  * Registers the IndexedDB configuration used by all `useIndexedDB` calls.
- * Safe to call multiple times (e.g. in tests); the connection itself is
- * opened lazily and only once, the first time a hook actually needs it.
+ * Reconfiguration closes the previous connection. The next operation opens one shared connection
+ * lazily; failed opens can be retried, and a versionchange closes the connection for later reopening.
  *
  * @param {IndexedDBConfig} config The configuration object defining the database.
  * @param {string} config.dbName Name of the IndexedDB database.
  * @param {number} [config.version] Schema version. Bump this whenever `stores` changes.
  * @param {string[]} config.stores Object store names to create (out-of-line keys, no keyPath).
+ * @returns Nothing; registers configuration without immediately opening a database.
  */
 export function createIndexedDB(config: IndexedDBConfig): void {
   registeredConfig = { ...config, stores: [...config.stores] };
@@ -290,8 +289,12 @@ interface InternalState<T> {
  *   mirroring `useState`. Writes are optimistic: local (and other
  *   same-tab) state updates immediately, the IndexedDB write happens
  *   asynchronously, and other tabs are notified once it succeeds.
- * - `meta.status` reflects the IndexedDB read lifecycle only ("idle" before
- *   the initial read has started, "loading" while it's in flight, "ready"
+ * - SSR and the first client render return the resolved initialValue, status "idle", and error null.
+ * - `meta.status` is "loading" during the initial read, "ready" after reads/local updates, and
+ *   "error" on read/write failures. It is not a durable-write completion indicator.
+ * - `meta.remove()` rejects on failure; successful removal resets values to initialValue and syncs removal.
+ * - With enabled false, the hook returns the resolved initial value with idle/null metadata;
+ *   setters and removal do nothing. Lazy initializers may run again on removal or disabled renders.
  *
  * @template T The type of the value being stored.
  * @param {string} storeName The name of the IndexedDB object store to use.

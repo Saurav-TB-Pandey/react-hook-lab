@@ -7,23 +7,23 @@ import type { SharedStateAction, SharedStateInitialValue, SharedStateSetter } fr
 type InitialValueRef<T> = {
   key: string;
   initialValue: SharedStateInitialValue<T>;
-  /** Lazily resolved initial value, computed at most once per key. */
+  /** Lazily resolved initial value, cached until this hook's key changes. */
   resolved: boolean;
   value: T | undefined;
 };
 
 /**
- * Global state manager that syncs seamlessly across components AND browser tabs.
- * Uses `BroadcastChannel` under the hood. Perfect for things like global themes or user settings.
+ * Shares state by key between components and uses BroadcastChannel for cross-tab messages when available.
+ * Same-tab updates still work without BroadcastChannel; values sent across tabs must be structured-cloneable.
  *
  * During server rendering the hook always returns `initialValue` and never touches the
  * process-wide store, so values cannot leak between requests.
  *
  * @param key - The unique identifier for this piece of shared state.
- * @param initialValue - The default value.
+ * @param initialValue - Value or lazy initializer used when no entry exists; later changes do not replace existing state.
  * @param options - Optional configuration.
- * @param options.enabled - If false, pauses the hook from subscribing and broadcasting.
- * @returns State and updater function, identical to `useState`.
+ * @param options.enabled - Defaults to true. False returns the resolved initial value, disables subscriptions, and makes the setter a no-op.
+ * @returns State and a value/functional updater. Server rendering and hydration use the resolved initial value; ordinary client mounts may read an existing entry.
  *
  * @example
  * ```tsx

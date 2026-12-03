@@ -14,46 +14,77 @@ import { deepClone } from "../utils/deepClone";
  * @template T The type of data returned by the fetcher.
  */
 export interface ResourceConfig<T> {
+  /** Resource identifier; the registry key is namespace:key, or key when namespace is empty. */
   key: string;
+  /** Fetches data using the supplied cancellation signal; obsolete responses are ignored. */
   fetcher: (signal: AbortSignal) => Promise<T>;
 
+  /** Enables the automatic stale-data fetch effect (default true); manual methods and persistence remain available. */
   enabled?: boolean;
+  /** Value or initializer used when constructing a controller; does not replace an existing key's live state. */
   initialData?: T | (() => T);
+  /** Persistence adapter (default "memory"). false also uses the shared in-memory registry without persistence. */
   cache?: "memory" | "shared" | "indexeddb" | false;
+  /** Prefix for the registry key (default "default"); an empty string disables the prefix. */
   namespace?: string;
+  /** Settings for shared/IndexedDB cache writes; configure IndexedDB separately with createIndexedDB. */
   persist?: {
+    /** Top-level object fields omitted from persisted copies, not from live data. */
     exclude?: (keyof T)[];
+    /** IndexedDB object store (default "resources"). */
     store?: string;
   };
 
+  /** Milliseconds before data is considered stale (default 0); not a polling interval. */
   staleTime?: number;
+  /** Milliseconds to retain an unused controller (default 300000); capacity eviction may remove it sooner. */
   gcTime?: number;
 
+  /** Retry count (default 0), or a predicate receiving the failure and number of retries already scheduled. */
   retry?: number | ((error: unknown, attempt: number) => boolean);
+  /** Delay in ms or callback with a zero-based retry index; defaults to capped exponential backoff plus jitter. */
   retryDelay?: number | ((attempt: number) => number);
 
+  /** Reserved configuration field; currently unused. Data is not carried across key changes by this option. */
   keepPreviousData?: boolean;
 
+  /** Reserved configuration field; currently no focus listener or automatic focus refetch is installed. */
   refetchOnFocus?: boolean;
+  /** Reserved configuration field; currently no reconnect listener or automatic reconnect refetch is installed. */
   refetchOnReconnect?: boolean;
 
+  /** Reserved configuration field; use the returned resource.select() method instead. */
   selector?: (data: T | undefined) => unknown;
+  /** Reserved configuration field; pass a comparator to resource.select() instead. */
   equalityFn?: (a: unknown, b: unknown) => boolean;
 
+  /** Called with accepted fetch data after queued mutation patches have been applied. */
   onSuccess?: (data: T) => void;
+  /** Called for a fetch failure after retries are exhausted; not for cache-removal failures. */
   onError?: (error: Error) => void;
+  /** Receives the resulting optimistic value, despite the parameter name patch. */
   onMutate?: (patch: unknown) => void;
+  /** Called by the explicit refresh() method before fetching. */
   onRefresh?: () => void;
+  /** Called by invalidate() before refetching a subscribed resource. */
   onInvalidate?: () => void;
+  /** Called before scheduling a retry with a one-based attempt and state error or a generic Retry error. */
   onRetry?: (attempt: number, error: Error) => void;
 }
 
+/** Live controller snapshot; timestamps are milliseconds since the Unix epoch. */
 export interface ResourceState<T> {
+  /** Current fetched, initial, cached, or optimistically updated data. */
   data: T | undefined;
+  /** Most recently stored fetch/persistence error, if any. */
   error: Error | undefined;
+  /** loading means fetching without data; refreshing means fetching while data remains visible. */
   status: "idle" | "loading" | "success" | "refreshing" | "error";
+  /** Last accepted fetch, direct set, or cache adoption; null before those operations and after reset. */
   updatedAt: number | null;
+  /** Controller initialization time when initialData was supplied; otherwise null. Preserved by clear/reset. */
   createdAt: number | null;
+  /** Retries scheduled for the current fetch sequence; a fresh fetch starts at zero. */
   retryCount: number;
 }
 
@@ -63,15 +94,24 @@ export interface ResourceState<T> {
  * @template T The type of data managed by the resource.
  */
 export interface Resource<T> extends ResourceState<T> {
+  /** True only when status is loading, not during background refreshing. */
   loading: boolean;
+  /** True when status is loading or refreshing. */
   fetching: boolean;
+  /** Computed from updatedAt and this consumer's staleTime when read; does not schedule a render or fetch. */
   isStale: boolean;
 
+  /** Manually fetches, calling onRefresh first. Normal fetch failures are stored in error. */
   refresh(): Promise<void>;
+  /** Cancels pending work, marks data stale, and fetches immediately when subscribed, even if enabled is false. */
   invalidate(): void;
+  /** Cancels pending work and clears live data/error to idle; leaves the persisted copy and createdAt unchanged. */
   reset(): void;
+  /** Cancels pending work, discards queued mutations, sets live data, and writes through to the cache adapter. */
   set(value: T): void;
+  /** Applies an updater to cloned live data and queues it for replay over the next accepted fetch result. */
   mutate(updater: (current: T | undefined) => T): void;
+  /** Selects data during render; comparator defaults to deepEqual and can suppress data-only rerenders. */
   select<R>(selector: (data: T | undefined) => R, equalityFn?: (a: R, b: R) => boolean): R;
 
   /** @internal */
@@ -114,9 +154,8 @@ function evictIfNecessary() {
 
   for (const [key, ctrl] of registry.entries()) {
     if (ctrl.subscriberCount === 0) {
-      if (ctrl.gcTimer) clearTimeout(ctrl.gcTimer);
-      if (ctrl.abortController) ctrl.abortController.abort();
       registry.delete(key);
+      ctrl.dispose();
       if (registry.size <= registryMaxEntries) break;
     }
   }
@@ -132,10 +171,10 @@ function getOrCreateController<T>(
   return registry.get(compositeKey) as ResourceController<T>;
 }
 
+/** Test helper that disposes registered controllers and empties the registry; not exported by the package root. */
 export function __resetResourceRegistryForTests() {
   for (const ctrl of registry.values()) {
-    if (ctrl.gcTimer) clearTimeout(ctrl.gcTimer);
-    if (ctrl.abortController) ctrl.abortController.abort();
+    ctrl.dispose();
   }
   registry.clear();
 }
@@ -156,11 +195,14 @@ class ResourceController<T> {
   generation = 0;
   pendingMutations: Array<(current: T) => T> = [];
   gcTimer: ReturnType<typeof setTimeout> | null = null;
+  retryTimer: ReturnType<typeof setTimeout> | null = null;
   abortController: AbortController | null = null;
 
   // Handlers registered by sub-controllers
   cacheWriter?: (value: T) => void;
-  cacheClearer?: () => void;
+  cacheClearer?: () => void | Promise<void>;
+  private clearingCache = false;
+  private cacheClearVersion = 0;
   cacheExcludes?: (keyof T)[];
   devFetcherString?: string;
 
@@ -216,7 +258,7 @@ class ResourceController<T> {
     scheduleEviction();
 
     return () => {
-      this.subscribers.delete(sub);
+      if (!this.subscribers.delete(sub)) return;
       this.subscriberCount--;
       if (this.subscriberCount === 0) {
         this.scheduleGC(gcTime);
@@ -227,11 +269,69 @@ class ResourceController<T> {
   scheduleGC(gcTime: number) {
     if (this.gcTimer) clearTimeout(this.gcTimer);
     this.gcTimer = setTimeout(() => {
-      if (this.abortController) {
-        this.abortController.abort();
+      this.gcTimer = null;
+      if (this.subscriberCount > 0) return;
+      if (registry.get(this.key) === this) {
+        registry.delete(this.key);
       }
-      registry.delete(this.key);
+      this.dispose();
     }, gcTime);
+  }
+
+  /** Releases timers and pending work without deleting another controller's registry entry. */
+  dispose() {
+    if (this.gcTimer !== null) clearTimeout(this.gcTimer);
+    this.gcTimer = null;
+    this.cacheClearVersion++;
+    this.clearingCache = false;
+    this.cancelInFlight();
+    this.pendingMutations = [];
+    this.state = {
+      ...this.state,
+      status: this.state.data === undefined ? "idle" : "success",
+      error: undefined,
+      retryCount: 0,
+    };
+  }
+
+  /** Clears persisted data and pending work without discarding mounted consumers' live state. */
+  clear() {
+    if (this.gcTimer !== null) clearTimeout(this.gcTimer);
+    this.gcTimer = null;
+    this.cancelInFlight();
+    this.pendingMutations = [];
+    this.clearingCache = true;
+    const cacheClearVersion = ++this.cacheClearVersion;
+    const generation = this.generation;
+    // Keep existing data, timestamps, and settled state for backwards compatibility.
+    // An aborted request cannot settle its own loading flags, so only settle those here.
+    if (this.state.status === "loading" || this.state.status === "refreshing") {
+      this.commit({
+        status: this.state.data === undefined ? "idle" : "success",
+        retryCount: 0,
+      });
+    }
+    try {
+      const removal = this.cacheClearer?.();
+      void Promise.resolve(removal).then(
+        () => {
+          if (this.cacheClearVersion === cacheClearVersion) this.clearingCache = false;
+        },
+        (error: unknown) => {
+          if (this.cacheClearVersion !== cacheClearVersion) return;
+          this.clearingCache = false;
+          if (this.generation === generation) {
+            this.commit({ error: normalizeError(error), status: "error" });
+          }
+        }
+      );
+    } catch (error) {
+      if (this.cacheClearVersion !== cacheClearVersion) return;
+      this.clearingCache = false;
+      if (this.generation === generation) {
+        this.commit({ error: normalizeError(error), status: "error" });
+      }
+    }
   }
 
   commit(patch: Partial<ResourceState<T>>) {
@@ -264,6 +364,7 @@ class ResourceController<T> {
   }
 
   setFromCache(data: T) {
+    if (this.clearingCache) return;
     // Only adopt cache if we haven't fetched fresher data
     if (
       this.state.updatedAt === null &&
@@ -275,6 +376,7 @@ class ResourceController<T> {
   }
 
   forceAdoptCache(data: T) {
+    if (this.clearingCache) return;
     if (!deepEqual(this.state.data, data) && !this.isCacheEchoOfCurrent(data)) {
       this.commit({ data, status: "success", error: undefined, updatedAt: Date.now() });
     }
@@ -284,12 +386,9 @@ class ResourceController<T> {
     const config = this.getLatestConfig();
     if (!config || !config.fetcher) return;
 
-    this.generation++;
+    this.cancelInFlight();
     const myGen = this.generation;
 
-    if (this.abortController) {
-      this.abortController.abort();
-    }
     this.abortController = new AbortController();
 
     this.commit({
@@ -354,9 +453,11 @@ class ResourceController<T> {
     if (config?.onMutate) config.onMutate(next);
   }
 
-  /** Cancels any in-flight request so its response is ignored. */
+  /** Cancels queued retries and aborts/invalidates the current request; callers settle loading state. */
   private cancelInFlight() {
     this.generation++;
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     if (this.abortController) {
       this.abortController.abort();
       this.abortController = null;
@@ -407,6 +508,7 @@ class ResourceController<T> {
   }
 
   scheduleRetry(config: ConfigRef<T>) {
+    const generation = this.generation;
     const attempt = this.state.retryCount;
     const delayFn =
       config.retryDelay ?? ((a) => Math.min(30_000, 2 ** a * 1000) + Math.random() * 250);
@@ -418,7 +520,10 @@ class ResourceController<T> {
       config.onRetry(attempt + 1, this.state.error || new Error("Retry"));
     }
 
-    setTimeout(() => {
+    if (this.generation !== generation) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (this.generation !== generation) return;
       void this.fetch(true);
     }, delay);
   }
@@ -478,13 +583,12 @@ function useResourceSharedController<T>(
 function useResourceIndexedDBController<T>(
   ctrl: ResourceController<T>,
   enabled: boolean,
-  storeName: string,
-  initialData?: T
+  storeName: string
 ) {
   const [idbState, setIdbState, meta] = useIndexedDB<T | undefined>(
     storeName,
     ctrl.key,
-    initialData,
+    undefined,
     { enabled }
   );
 
@@ -523,10 +627,17 @@ function useResourceIndexedDBController<T>(
 // ---------------------------------------------------------------------------
 
 /**
- * A highly optimized hook for data fetching, caching, and state management.
- * Provides automatic background fetching, polling, persistence, tab-synchronization, and optimistic mutations.
+ * Shares keyed data, fetch state, optimistic updates, and optional shared/IndexedDB persistence.
+ * Automatically fetches stale data when the mount/configuration effect runs; polling, focus refetch,
+ * and reconnect refetch are not implemented. Same-key consumers must agree on data type and cache options;
+ * controller fetches/callbacks use the latest subscribed consumer's configuration.
  * The registry has a soft limit of 200 entries. Capacity eviction runs after subscription effects
  * settle and only removes controllers with no subscribers; active controllers are retained.
+ * Static clear() preserves mounted consumers' displayed data, clears persistence, and cancels
+ * pending work without detaching their controller. Use reset() to explicitly empty live data.
+ * Unused entries are removed; clearAll() applies the same behavior to every key.
+ * SSR uses an isolated controller with resolved initialData, idle status, and no browser effects.
+ * A normal client mount may reuse an existing controller. createdAt is set when initialData is supplied.
  *
  * @template T The type of data managed by the resource.
  * @param config Configuration options for the resource, including the unique key and fetcher function.
@@ -632,8 +743,7 @@ export function useResource<T>(config: ResourceConfig<T>): Resource<T> {
   useResourceIndexedDBController(
     activeCtrl,
     cache === "indexeddb",
-    config.persist?.store ?? "resources",
-    config.initialData as T
+    config.persist?.store ?? "resources"
   );
 
   const triggerFetch = useCallback(() => {
@@ -746,6 +856,18 @@ export function useResource<T>(config: ResourceConfig<T>): Resource<T> {
 // Composition & Static API
 // ---------------------------------------------------------------------------
 
+/**
+ * Derives a memory-backed resource from the current data of other resources on each render.
+ * Call the dependency hooks in the same component so their updates cause this selector to rerun.
+ * Errors/loading from dependencies are not aggregated; the returned resource has its own state.
+ * SSR starts with the derived value and idle status, using an isolated controller.
+ * @param config - Composition key, named resource dependencies, selector, and optional comparator.
+ * @param config.key - Registry key in the default namespace; choose a key distinct from source resources.
+ * @param config.deps - Resources whose current data is passed to the selector.
+ * @param config.selector - Derives data from dependency values, which may be undefined.
+ * @param config.equalityFn - Comparator for effect-driven updates; defaults to deepEqual.
+ * @returns A resource whose live data is updated after render when the derived result differs.
+ */
 export function useResourceCompose<TDeps extends Record<string, Resource<unknown>>, R>(config: {
   key: string;
   deps: TDeps;
@@ -780,20 +902,33 @@ export function useResourceCompose<TDeps extends Record<string, Resource<unknown
   return resource;
 }
 
+/** Alias of useResourceCompose with the same configuration and return contract. */
 useResource.compose = useResourceCompose;
 
+/**
+ * Clears a registered resource's persisted copy and cancels requests, retries, and queued mutations.
+ * Mounted consumers retain live data, timestamps, and settled state on their shared controller.
+ * Cancelled loading settles to success when data exists or idle otherwise; unused entries are removed.
+ * No fetch is started by clear itself. Persistence-removal failures are stored in the resource error.
+ * @param key - Internal registry key, e.g. "default:user:42"; an unknown key is a no-op.
+ * @returns Nothing; asynchronous persistence removal is not awaited by this API.
+ */
 useResource.clear = function clear(key: string): void {
   const ctrl = registry.get(key);
   if (ctrl) {
-    if (ctrl.gcTimer) clearTimeout(ctrl.gcTimer);
-    if (ctrl.abortController) ctrl.abortController.abort();
-    if (ctrl.cacheClearer) ctrl.cacheClearer();
-    registry.delete(key);
+    ctrl.clear();
+    if (ctrl.subscriberCount === 0 && registry.get(key) === ctrl) {
+      registry.delete(key);
+    }
   }
 };
 
+/**
+ * Applies clear() to a snapshot of all registered keys, preserving subscribed consumers' live data.
+ * @returns Nothing; asynchronous persistence removal is not awaited by this API.
+ */
 useResource.clearAll = function clearAll(): void {
-  for (const key of registry.keys()) {
+  for (const key of [...registry.keys()]) {
     useResource.clear(key);
   }
 };

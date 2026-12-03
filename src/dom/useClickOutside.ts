@@ -14,10 +14,12 @@ export interface UseClickOutsideOptions {
  * Detects clicks outside of a specified element.
  * Perfect for closing dropdowns, modals, and tooltips when a user clicks away.
  * Uses ref-forwarded handlers to avoid re-subscribing on each render.
+ * Attaches listeners after mount and removes them on cleanup; server rendering attaches none.
  *
- * @param ref - The React ref attached to the element you want to detect clicks outside of.
+ * @param ref - One element ref or an array of refs; an event is outside when none contains its target.
  * @param handler - The callback function to fire when an outside click is detected.
- * @param options - Additional options including enabled flag and custom DOM events.
+ * @param options - enabled defaults to true; events default to mousedown and touchstart.
+ * @returns Nothing; invokes handler for matching outside events.
  *
  * @example
  * ```tsx

@@ -9,9 +9,11 @@ const { __resetResourceRegistryForTests } = require('../../dist/src/data/useReso
 const { setGlobal, wait } = require('../setup.js');
 
 let mockDbStore = new Map();
+let mockDeleteError = null;
 
 function setupMockIndexedDB() {
   mockDbStore = new Map();
+  mockDeleteError = null;
   
   const mockObjectStore = (storeName) => ({
     get: (key) => {
@@ -31,6 +33,7 @@ function setupMockIndexedDB() {
       return request;
     },
     delete: (key) => {
+      if (mockDeleteError) throw mockDeleteError;
       mockDbStore.delete(`${storeName}::${key}`);
       return {};
     }
@@ -209,6 +212,297 @@ test('useResource (v2 hardened)', async (t) => {
       assert.strictEqual(resources.get('evictable').data, 'initial');
       act(() => resources.get('duplicate').set('shared'));
       assert.strictEqual(resources.get('reacquired').data, 'shared');
+    } finally {
+      act(() => roots.forEach((root) => root.unmount()));
+      __resetResourceRegistryForTests();
+    }
+  });
+
+  for (const cache of ['memory', false, 'shared', 'indexeddb']) {
+    await t.test(`clear preserves mounted ownership and displayed data (${cache})`, async () => {
+      const resources = new Map();
+      const roots = [];
+      const fetcher = async () => 'unused';
+      function Consumer({ consumerId }) {
+        const resource = useResource({ key: `clear-${cache}`, fetcher, cache, enabled: false,
+          initialData: 'initial', gcTime: 10 });
+        resources.set(consumerId, resource);
+        return React.createElement('span', null, resource.data ?? resource.status);
+      }
+      const mount = (consumerId) => {
+        let root;
+        act(() => { root = TestRenderer.create(React.createElement(Consumer, { consumerId })); });
+        roots.push(root);
+        return root;
+      };
+      try {
+        const first = mount('first');
+        mount('second');
+        await act(async () => { await wait(25); });
+        act(() => resources.get('first').set('cached'));
+        await act(async () => { await wait(25); });
+        const { createdAt, updatedAt } = resources.get('first');
+        act(() => useResource.clear(resources.get('first').__key));
+        assert.equal(resources.get('first').data, 'cached');
+        assert.equal(resources.get('second').status, 'success');
+        assert.equal(resources.get('second').createdAt, createdAt);
+        assert.equal(resources.get('second').updatedAt, updatedAt);
+        assert.equal(first.toJSON().children[0], 'cached');
+        await act(async () => { await wait(25); });
+        if (cache === 'indexeddb') {
+          assert.equal(mockDbStore.has(`resources::${resources.get('first').__key}`), false);
+        }
+        mount('third');
+        await act(async () => { await wait(25); });
+        assert.equal(resources.get('third').data, 'cached');
+        assert.equal(resources.get('first').data, 'cached');
+        if (cache === 'indexeddb') {
+          assert.equal(mockDbStore.has(`resources::${resources.get('first').__key}`), false);
+        }
+        act(() => resources.get('third').set('replacement'));
+        assert.equal(resources.get('second').data, 'replacement');
+        act(() => first.unmount());
+        await act(async () => { await wait(25); });
+        mount('fourth');
+        assert.equal(resources.get('fourth').data, 'replacement');
+        act(() => {
+          useResource.clear(resources.get('third').__key);
+          resources.get('third').set('new after clear');
+        });
+        await act(async () => { await wait(25); });
+        assert.equal(resources.get('second').data, 'new after clear');
+        assert.equal(resources.get('fourth').data, 'new after clear');
+        if (cache === 'indexeddb') {
+          assert.equal(mockDbStore.get(`resources::${resources.get('third').__key}`), 'new after clear');
+        }
+      } finally {
+        act(() => roots.forEach((root) => root.unmount()));
+        __resetResourceRegistryForTests();
+      }
+    });
+  }
+
+  for (const [outcome, initialData] of [
+    ['resolve', undefined], ['reject', undefined], ['resolve', 'visible'], ['reject', 'visible'],
+  ]) {
+    await t.test(`clear cancels pending fetches and ignores late ${outcome} (initial: ${initialData})`, async () => {
+      let resource;
+      let settle;
+      let signal;
+      let successes = 0;
+      let errors = 0;
+      const fetcher = (requestSignal) => {
+        signal = requestSignal;
+        return new Promise((resolve, reject) => { settle = outcome === 'resolve' ? resolve : reject; });
+      };
+      function Consumer() {
+        resource = useResource({ key: `clear-pending-${outcome}`, fetcher, initialData,
+          onSuccess: () => successes++, onError: () => errors++ });
+        return React.createElement('span', null, resource.status);
+      }
+      const root = mountComponent(Consumer);
+      try {
+        assert.equal(resource.fetching, true);
+        const { createdAt, updatedAt } = resource;
+        act(() => useResource.clear(resource.__key));
+        assert.equal(signal.aborted, true);
+        assert.equal(resource.loading, false);
+        assert.equal(resource.fetching, false);
+        assert.equal(resource.status, initialData === undefined ? 'idle' : 'success');
+        assert.equal(resource.data, initialData);
+        assert.equal(resource.createdAt, createdAt);
+        assert.equal(resource.updatedAt, updatedAt);
+        await act(async () => { settle(outcome === 'resolve' ? 'old' : new Error('old failure')); });
+        assert.equal(resource.data, initialData);
+        assert.equal(resource.error, undefined);
+        assert.equal(successes, 0);
+        assert.equal(errors, 0);
+        act(() => resource.set('new'));
+        assert.equal(resource.data, 'new');
+      } finally {
+        act(() => root.unmount());
+        __resetResourceRegistryForTests();
+      }
+    });
+  }
+
+  for (const outcome of ['success', 'error']) {
+    await t.test(`clear preserves settled ${outcome} state and reset remains explicit`, async () => {
+      let resource;
+      const initialData = { value: 'visible' };
+      const failure = new Error('existing failure');
+      function Consumer() {
+        resource = useResource({ key: `clear-settled-${outcome}`, initialData,
+          fetcher: async () => { if (outcome === 'error') throw failure; return initialData; } });
+        return React.createElement('span', null, resource.data?.value ?? 'empty');
+      }
+      const root = mountComponent(Consumer);
+      try {
+        await act(async () => { await Promise.resolve(); });
+        const snapshot = () => ({ data: resource.data, error: resource.error, status: resource.status,
+          createdAt: resource.createdAt, updatedAt: resource.updatedAt, retryCount: resource.retryCount });
+        const before = snapshot();
+        assert.equal(resource.status, outcome);
+        act(() => useResource.clear(resource.__key));
+        assert.deepStrictEqual(snapshot(), before);
+        assert.strictEqual(resource.data, before.data);
+        assert.strictEqual(resource.error, before.error);
+        assert.equal(root.toJSON().children[0], 'visible');
+        act(() => resource.reset());
+        assert.equal(resource.data, undefined);
+        assert.equal(resource.status, 'idle');
+        assert.equal(root.toJSON().children[0], 'empty');
+      } finally {
+        act(() => root.unmount());
+        __resetResourceRegistryForTests();
+      }
+    });
+  }
+
+  await t.test('stale controller GC cannot remove a replacement with the same key', async () => {
+    const resources = new Map();
+    const roots = [];
+    const fetcher = async () => 'unused';
+    function Consumer({ consumerId }) {
+      resources.set(consumerId, useResource({ key: 'gc-ownership', fetcher, enabled: false, gcTime: 10 }));
+      return null;
+    }
+    const mount = (consumerId) => {
+      act(() => roots.push(TestRenderer.create(React.createElement(Consumer, { consumerId }))));
+    };
+    try {
+      mount('old');
+      __resetResourceRegistryForTests();
+      mount('replacement');
+      act(() => resources.get('replacement').set('kept'));
+      act(() => roots[0].unmount());
+      await act(async () => { await wait(25); });
+      mount('later');
+      assert.equal(resources.get('later').data, 'kept');
+    } finally {
+      act(() => roots.forEach((root) => root.unmount()));
+      __resetResourceRegistryForTests();
+    }
+  });
+
+  await t.test('clearAll retains mounted data and removes unused entries without replaying mutations', async () => {
+    const resources = new Map();
+    const roots = [];
+    const fetcher = async () => 10;
+    function Consumer({ resourceKey, consumerId = resourceKey }) {
+      resources.set(consumerId, useResource({ key: resourceKey, fetcher, enabled: false, initialData: 1 }));
+      return null;
+    }
+    const mount = (resourceKey, consumerId) => {
+      let root;
+      act(() => { root = TestRenderer.create(React.createElement(Consumer, { resourceKey, consumerId })); });
+      roots.push(root);
+      return root;
+    };
+    try {
+      mount('active-clear-all');
+      const unused = mount('unused-clear-all');
+      act(() => resources.get('active-clear-all').mutate((value) => value + 5));
+      act(() => resources.get('unused-clear-all').set(20));
+      act(() => unused.unmount());
+      act(() => useResource.clearAll());
+      assert.equal(resources.get('active-clear-all').status, 'idle');
+      assert.equal(resources.get('active-clear-all').data, 6);
+      mount('unused-clear-all', 'remounted');
+      assert.equal(resources.get('remounted').data, 1);
+      await act(async () => { await resources.get('active-clear-all').refresh(); });
+      assert.equal(resources.get('active-clear-all').data, 10);
+    } finally {
+      act(() => roots.forEach((root) => root.unmount()));
+      __resetResourceRegistryForTests();
+    }
+  });
+
+  for (const action of ['clear', 'set', 'reset']) {
+    await t.test(`${action} cancels queued retries`, async () => {
+      let resource;
+      let calls = 0;
+      function Consumer() {
+        resource = useResource({ key: `${action}-retry`, retry: 1, retryDelay: 40,
+          fetcher: async () => { calls++; throw new Error('retry'); } });
+        return null;
+      }
+      const root = mountComponent(Consumer);
+      try {
+        await act(async () => { await Promise.resolve(); });
+        assert.equal(resource.retryCount, 1);
+        act(() => {
+          if (action === 'clear') useResource.clear(resource.__key);
+          else if (action === 'set') resource.set('local');
+          else resource.reset();
+        });
+        await act(async () => { await wait(70); });
+        assert.equal(calls, 1);
+        assert.equal(resource.status, action === 'set' ? 'success' : 'idle');
+        assert.equal(resource.data, action === 'set' ? 'local' : undefined);
+        if (action !== 'set') assert.equal(resource.retryCount, 0);
+      } finally {
+        act(() => root.unmount());
+        __resetResourceRegistryForTests();
+      }
+    });
+  }
+
+  await t.test('clear reports persistence errors and allows recovery', async () => {
+    let resource;
+    function Consumer() {
+      resource = useResource({ key: 'clear-persistence-error', cache: 'indexeddb', enabled: false,
+        fetcher: async () => 'fresh' });
+      return null;
+    }
+    const root = mountComponent(Consumer);
+    try {
+      await act(async () => { await wait(25); });
+      mockDeleteError = new Error('delete failed');
+      await act(async () => { useResource.clear(resource.__key); await wait(25); });
+      assert.equal(resource.status, 'error');
+      assert.equal(resource.error.message, 'delete failed');
+      assert.equal(resource.data, undefined);
+      mockDeleteError = null;
+      await act(async () => { await resource.refresh(); await wait(25); });
+      assert.equal(resource.data, 'fresh');
+      assert.equal(resource.error, undefined);
+    } finally {
+      act(() => root.unmount());
+      __resetResourceRegistryForTests();
+    }
+  });
+
+  await t.test('GC cancels an unused request and does not affect a fresh controller', async () => {
+    const resources = new Map();
+    const roots = [];
+    let settle;
+    let signal;
+    let calls = 0;
+    let successes = 0;
+    const fetcher = (requestSignal) => {
+      calls++;
+      if (calls > 1) return Promise.resolve('fresh');
+      signal = requestSignal;
+      return new Promise((resolve) => { settle = resolve; });
+    };
+    function Consumer({ consumerId }) {
+      resources.set(consumerId, useResource({ key: 'gc-request', fetcher, gcTime: 10,
+        onSuccess: () => successes++ }));
+      return null;
+    }
+    try {
+      act(() => roots.push(TestRenderer.create(React.createElement(Consumer, { consumerId: 'old' }))));
+      act(() => roots[0].unmount());
+      await act(async () => { await wait(25); });
+      assert.equal(signal.aborted, true);
+      assert.equal(resources.get('old').loading, false);
+      await act(async () => {
+        roots.push(TestRenderer.create(React.createElement(Consumer, { consumerId: 'new' })));
+      });
+      await act(async () => { settle('obsolete'); });
+      assert.equal(resources.get('new').data, 'fresh');
+      assert.equal(successes, 1);
     } finally {
       act(() => roots.forEach((root) => root.unmount()));
       __resetResourceRegistryForTests();

@@ -17,9 +17,11 @@ export interface UseCounterReturn {
 /**
  * Manage numeric state with built-in min and max bounds and step increments.
  * Safely clamps initial and reset values within min/max range.
+ * SSR and the first client render use the clamped initialValue. Changing bounds alone does not
+ * reclamp existing state; subsequent setters use the latest bounds, and reset uses the latest initialValue.
  *
  * @param initialValue - The initial counter value (default: 0).
- * @param options - Configuration object with `min`, `max`, and `step`.
+ * @param options - min/max default to Number.MIN_SAFE_INTEGER/MAX_SAFE_INTEGER; step defaults to 1.
  * @returns Object containing the current count and modifier methods (`set`, `increment`, `decrement`, `reset`).
  *
  * @example

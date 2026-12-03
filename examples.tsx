@@ -223,6 +223,8 @@ export function ReactHookLabExamples() {
         <p>Shared State: {shared}</p>
         <p>IndexedDB [{dbStatus}]: {dbVal}</p>
         <p>Resource: {resource.loading ? "Loading..." : resource.data}</p>
+        <button onClick={() => useResource.clear("default:example-resource")}>Clear persisted cache</button>
+        <button onClick={() => void resource.refresh()}>Reload resource</button>
         <p>Composed Resource: {composedResource.data}</p>
         <p>URL Path: {url.pathname}</p>
         <p>FileSystem File: {fileSystem.file?.name || "None"}</p>

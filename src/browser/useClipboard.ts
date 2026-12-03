@@ -11,8 +11,10 @@ export interface UseClipboardReturn extends ClipboardState {
 }
 
 /**
- * Reads and writes text to the user's clipboard, managing a temporary "copied" state.
+ * Writes text to the user's clipboard, managing a temporary "copied" state; it provides no read API.
  * Great for "Copy to Clipboard" buttons. Safely cleans up timers on unmount.
+ * SSR and the first client render return copied false and error null. copy resolves true on a
+ * successful write or false on unsupported/failed writes; errors are stored rather than rethrown.
  *
  * @param timeout - The duration in milliseconds before the `copied` state resets to false (default: 2000).
  * @returns Object containing the copy function, reset function, current copied state, and any errors.

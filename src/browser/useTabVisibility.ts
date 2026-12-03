@@ -49,12 +49,12 @@ export interface UseTabVisibilityResult {
   wasActive: boolean | undefined;
 
   /**
-   * Direct visibility state (`document.visibilityState === "visible"`).
+   * Last observed visibility, from visibilitychange or pageshow/pagehide; initially initialActive.
    */
   isVisible: boolean;
 
   /**
-   * Direct document/window focus state.
+   * Last observed focus state; initially initialActive. Focus/blur tracking requires requireWindowFocus.
    */
   isFocused: boolean;
 
@@ -82,11 +82,12 @@ const getHasFocus = (): boolean => {
 };
 
 /**
- * Tracks whether the browser document is currently active with zero-tearing SSR safety.
+ * Tracks whether the browser document is currently active, using the same configured initial values for SSR and hydration.
  *
  * Activity is derived from document visibility and (optionally) window focus.
- * Accurately handles multi-monitor focus, mobile browser freeze/resume (BFCache),
- * and avoids false-positive transitions during initial hydration.
+ * Listens for visibilitychange, pageshow/pagehide, and optionally focus/blur.
+ * Initial browser measurement establishes a baseline without transition callbacks.
+ * SSR and first render use initialActive for all three booleans, undefined wasActive, and null timestamps.
  *
  * @param options - Configuration options and transition callbacks.
  * @returns {UseTabVisibilityResult} State booleans, confirmed previous state, and transition timestamps.

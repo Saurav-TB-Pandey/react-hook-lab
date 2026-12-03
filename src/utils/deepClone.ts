@@ -1,17 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /**
- * Performance-optimized deep clone.
- *
- * Optimizations & Security applied:
- * 1. Fast-path for primitives (no cloning needed — they're immutable).
- * 2. WeakMap-based reference tracking — handles circular refs AND
- *    preserves shared-reference structure.
- * 3. Prototype Pollution protection (skips `__proto__` and `constructor`).
- * 4. Prototype Chain Preservation (uses `Object.create(Object.getPrototypeOf(value))`).
- * 5. Native fast paths for Date, Map, Set, RegExp, TypedArrays.
- *
- * Note: Guaranteed to return a completely new reference for all objects.
+ * Clones arrays, ordinary objects, Date, RegExp, Map, Set, and slice-capable typed arrays.
+ * Primitives and functions are returned unchanged; browser DOM elements are also returned unchanged.
+ * Arrays, ordinary objects, Maps, and Sets use WeakMap tracking for cycles and shared references.
+ * Date, RegExp, and typed-array fast paths do not preserve repeated-reference identity.
+ * Ordinary objects retain their prototype and copy enumerable own string/symbol values, skipping
+ * __proto__. Descriptors are not preserved and getters may execute. Constructor properties are copied.
+ * DataView, ArrayBuffer, and other objects needing native internal slots are not supported clones;
+ * RegExp.lastIndex is not copied. This utility is not an untrusted-object sanitizer.
  *
  * @param value The value to clone
  * @param seen WeakMap used internally for tracking circular references

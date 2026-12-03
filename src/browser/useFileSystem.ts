@@ -59,7 +59,7 @@ export interface UseFileSystemSaveAsOptions extends UseFileSystemOptions {
 export type FileSystemStatus = "idle" | "picking" | "reading" | "saving" | "error";
 
 export interface UseFileSystemReturn {
-  /** True if the File System Access API is supported in the current browser */
+  /** False initially; after mount, indicates that window.showOpenFilePicker is available. */
   isSupported: boolean;
   /** Current state of the file system operation */
   status: FileSystemStatus;
@@ -67,13 +67,13 @@ export interface UseFileSystemReturn {
   file: File | null;
   /** The internal FileSystemFileHandle used to write to the file */
   handle: FileSystemFileHandle | null;
-  /** The text content of the file */
+  /** Text read by open or last saved as a string; saving a Blob does not refresh this field. */
   content: string | null;
   /** Any error encountered during the operation */
   error: Error | null;
   /** Prompts the user to pick a file to open */
   open: (options?: UseFileSystemOptions) => Promise<void>;
-  /** Saves data directly back to the currently opened file */
+  /** Saves to the current handle, or delegates to saveAs with suggestedName "untitled" when none exists. */
   save: (newContent: string | Blob, options?: UseFileSystemSaveAsOptions) => Promise<void>;
   /** Prompts the user to pick a location to save a new file */
   saveAs: (newContent: string | Blob, options?: UseFileSystemSaveAsOptions) => Promise<void>;
@@ -84,6 +84,9 @@ export interface UseFileSystemReturn {
 /**
  * A hook that utilizes the modern File System Access API to interact with local files on the user's hard drive.
  * Provides the ability to open, read, and continually save changes to a file without prompting for re-download.
+ * SSR and first render return isSupported false, idle status, and null file/handle/content/error.
+ * Picker cancellation returns to idle; other failures are stored in error rather than rethrown.
+ * reset clears local state; it does not cancel an already pending picker, read, or write.
  *
  * @param {UseFileSystemOptions} [defaultOptions] - Optional default configuration for file pickers (e.g., accepted MIME types).
  * @returns {UseFileSystemReturn} An object containing the file state, content, and methods to open/save files.

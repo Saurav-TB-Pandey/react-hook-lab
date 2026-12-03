@@ -14,6 +14,8 @@ const THROTTLE_MS = 500;
 /**
  * A React hook that detects user inactivity across the browser window.
  * Event listeners are automatically throttled for maximum performance.
+ * SSR and the first client render return false. Activity resets are throttled by the smaller
+ * of 500ms and floor(timeout / 2); this is event-based inactivity, not OS-level idle detection.
  *
  * @param {number} timeout - The duration in milliseconds of inactivity required before the user is considered idle (default: 60000ms).
  * @param {(keyof WindowEventMap)[]} events - An array of DOM events to listen to for activity (e.g., `["mousemove", "keydown"]`).

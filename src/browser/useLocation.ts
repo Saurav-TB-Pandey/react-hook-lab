@@ -18,6 +18,9 @@ export interface UseLocationReturn {
 /**
  * A React hook that accesses the browser's Geolocation API.
  * Automatically tracks permission changes and safely handles missing hardware.
+ * SSR and the first client render return null location/error and idle status. After mount it
+ * requests one high-accuracy position with a 10-second timeout; retry requests another position.
+ * This hook does not continuously watch movement. Permission changes are tracked when supported.
  *
  * @returns {UseLocationReturn} An object containing the current location, status, error message, and a retry function.
  */

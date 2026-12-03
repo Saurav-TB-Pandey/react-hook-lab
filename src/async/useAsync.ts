@@ -17,12 +17,14 @@ export interface UseAsyncReturn<T> {
 
 /**
  * Manages complex asynchronous data fetching with a robust state object.
- * Automatically handles race conditions and prevents stale responses if the component unmounts or dependencies change.
+ * Ignores obsolete results after a newer execution, reset, dependency change, or unmount;
+ * it does not abort the underlying operation. Failures are stored in `error`, not rethrown.
+ * SSR and the first client render return `initialData`, a null error, and `loading: immediate`.
  *
  * @param asyncFunction - The asynchronous function returning a Promise.
- * @param dependencies - Array of dependencies that trigger a re-execution when changed.
- * @param options - Configuration options (`immediate` execution, `initialData`).
- * @returns Object containing data, error, loading state, and functions to retry, reset, or manually execute.
+ * @param dependencies - Dependency list (default: []). Changes invalidate old work and rerun when immediate is true.
+ * @param options - `immediate` defaults to true; `initialData` defaults to undefined. Changing options alone does not rerun the effect.
+ * @returns Data, error, loading, execute/retry promises resolving to the result or undefined, and reset to the latest initialData.
  *
  * @example
  * ```tsx

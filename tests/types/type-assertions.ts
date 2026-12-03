@@ -16,7 +16,7 @@ export type Expect<T extends true> = T;
 export type ExpectFalse<T extends false> = T;
 
 /**
- * Deep bidirectional strict type equality check.
+ * Type equality check based on generic conditional-function assignability.
  * Distinguishes `any`, `never`, `unknown`, and optional properties.
  */
 export type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends (<T>() => T extends Y ? 1 : 2)
