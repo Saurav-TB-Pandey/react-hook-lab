@@ -1,11 +1,16 @@
 /**
  * Deeply compares two values for structural equality.
  *
- * Supports primitives, arrays, plain objects, Date, RegExp, Map, and Set.
- * Safely handles circular references to prevent infinite recursion.
+ * Uses Object.is for primitives, indexed comparisons for arrays, and enumerable own string keys
+ * for ordinary objects. Date and RegExp have specialized comparisons; Map keys and Set members
+ * use native identity/equality, while Map values are compared recursively. Symbols and prototypes
+ * are not compared. WeakMap tracking prevents recursion through previously visited object pairs.
+ * Special-type dispatch is based on the first argument, so mixed object types can compare
+ * asymmetrically. This is not a general equivalence relation for arbitrary built-ins or graphs.
  *
  * @param a - The first value to compare
  * @param b - The second value to compare
+ * @param seen - Internal map of already-visited left-to-right object pairs; normally omit it.
  * @returns {boolean} True if the values are structurally equal, false otherwise.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

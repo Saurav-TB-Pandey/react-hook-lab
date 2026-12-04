@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 export interface UseThrottleOptions {
   /**
-   * Invoke immediately on the first call.
+   * Select the explicit first-effect update branch. The initial value is always returned immediately;
+   * false does not defer the first effect when its elapsed-time window has already expired.
    * Default: true
    */
   leading?: boolean;
@@ -18,6 +19,8 @@ export interface UseThrottleOptions {
 /**
  * Throttles a state value so that it updates at most once every specified number of milliseconds.
  * Useful for handling rapid events like scrolling or resizing.
+ * SSR and the first client render return value. Timing is tracked in effects; pending timers
+ * are cleared when dependencies change or the component unmounts.
  *
  * @param value - The value to throttle.
  * @param delay - The throttle window in milliseconds (default: 300).

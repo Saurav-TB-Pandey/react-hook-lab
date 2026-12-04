@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Access the previous value of a state or prop after a render.
+ * Returns the value captured by the previous committed effect.
+ * SSR and the first client render return defaultValue, or undefined when it is omitted.
  *
  * @param value - The value to track.
- * @param defaultValue - Optional default value to return on the very first render before a previous value exists.
  * @returns The previous value.
  *
  * @example
@@ -16,6 +16,12 @@ import { useEffect, useRef } from "react";
  */
 export function usePrevious<T>(value: T): T | undefined;
 
+/**
+ * Returns the previous committed value, using defaultValue until the first effect runs.
+ * @param value - The current value to track.
+ * @param defaultValue - First-render and SSR fallback; later changes do not reset the stored value.
+ * @returns The previous value, or the initial defaultValue before a value has been committed.
+ */
 export function usePrevious<T>(value: T, defaultValue: T): T;
 
 export function usePrevious<T>(value: T, defaultValue?: T): T | undefined {

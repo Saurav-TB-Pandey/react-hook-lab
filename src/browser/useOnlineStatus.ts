@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
 /**
- * Tracks the browser's active network connection status dynamically.
- * Updates in real-time if the user's internet connection drops or restores.
+ * Tracks navigator.onLine and the browser's online/offline events, not actual server reachability.
+ * SSR and the first client render return true; the browser value is read after mount.
  *
  * @returns boolean `true` if online, `false` if offline.
  *

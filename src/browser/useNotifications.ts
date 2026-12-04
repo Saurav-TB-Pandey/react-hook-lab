@@ -32,6 +32,9 @@ function getPermission(): NotificationPermissionStatus {
 /**
  * Requests browser notification permission and sends local OS notifications.
  * Notifications work only on localhost or a secure HTTPS origin.
+ * SSR and the first client render report permission "unsupported", isSupported false, and error null.
+ * Browser permission is checked after mount. sendNotification returns a Notification or null;
+ * requestPermission resolves the permission state. Created notifications are closed on unmount.
  *
  * @param options - Configuration object, supports `autoRequest` (defaults to true).
  * @returns Object containing permission state and methods to trigger or manage notifications.

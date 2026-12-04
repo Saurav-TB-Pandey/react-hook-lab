@@ -27,8 +27,12 @@ export interface UseCameraReturn {
 /**
  * A React hook for accessing and recording from the user's camera and microphone.
  * Supports taking picture snapshots and recording video with audio.
+ * Starts idle with null stream/error/blobs/URLs and false recording flags on SSR and first render.
+ * Acquisition is manual via requestCamera; startRecording may separately request microphone access.
+ * captureImage defaults to image/jpeg at quality 0.92 and resolves a Blob or null;
+ * startRecording resolves whether recording started. Existing tracks/URLs are released on cleanup.
  *
- * @param {MediaStreamConstraints} constraints - The media constraints to apply when requesting the camera (e.g., `{ video: true }`).
+ * @param {MediaStreamConstraints} constraints - Constraints for requestCamera, defaulting to `{ video: true }`.
  * @returns {UseCameraReturn} An object containing stream references, state flags, recorded blobs, and control functions.
  */
 export function useCamera(

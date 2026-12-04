@@ -7,11 +7,12 @@ export interface UseAsyncDebounceReturn<T> {
 }
 
 /**
- * Debounces an asynchronous callback, useful for preventing spam API calls
- * when a user types in a search box. It manages loading state and only
- * resolves the final promise after the debounce delay.
+ * Debounces a synchronous or asynchronous callback and stores its latest accepted result.
+ * Superseded runs are ignored, but their underlying operations are not aborted.
+ * SSR and the first client render return undefined result/error and loading false.
+ * Loading begins when the timer fires, not during the debounce wait.
  *
- * @param callback - The asynchronous function to execute after the debounce delay.
+ * @param callback - The latest callback to execute after the debounce delay; synchronous throws are captured.
  * @param delay - The debounce delay in milliseconds (default: 300).
  * @param dependencies - Dependency list that triggers a re-debounce when changed. When omitted, the
  *   callback runs once after mount (the latest callback is always used, so inline functions are safe).

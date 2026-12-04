@@ -99,7 +99,8 @@ function getByteLength(value: string): number {
 }
 
 /**
- * Sets a cookie safely with all strict validations.
+ * Validates the name, expiration, size, and sameSite-none/secure combination before writing.
+ * Attribute strings are interpolated as supplied; this helper does not sanitize path/domain input.
  * Returns true if best-effort client-side verification confirms the write.
  */
 function setCookieValue(key: string, value: string, options: CookieOptions = {}): boolean {
@@ -194,6 +195,9 @@ function setCookieValue(key: string, value: string, options: CookieOptions = {})
  * Strictly string-based and completely hydration-safe.
  *
  * Note: `useCookie` does not automatically synchronize changes between multiple hook instances or browser tabs.
+ * Setter options are merged with hook defaults; choose only one expiration option across that merge.
+ * deleteCookie defaults to path "/" and no domain; pass deletion scope explicitly because hook
+ * path/domain defaults are not inherited. Deletion sets live state to undefined, not initialValue.
  *
  * @param key - The name of the cookie (must conform to RFC 6265 token requirements).
  * @param options - Hook initialization options and default cookie configurations.
@@ -206,6 +210,8 @@ function setCookieValue(key: string, value: string, options: CookieOptions = {})
  * @param options.secure - If true, the cookie is only transmitted over secure (HTTPS) protocols.
  * @param options.sameSite - Controls cross-site request behavior ('lax', 'strict', or 'none').
  * @returns A tuple `[value, updateCookie, deleteCookie]`.
+ * @throws The returned update/delete methods can throw CookieConfigurationError for invalid names,
+ * expiration conflicts, invalid expiration values, oversized writes, or failed write verification.
  */
 export function useCookie(
   key: string,

@@ -13,12 +13,13 @@ export interface UseDebounceOptions<T> {
 }
 
 /**
- * Debounces a fast-changing state value. The returned value will only reflect
- * the latest value after the specified delay has passed without further updates.
+ * Debounces a fast-changing state value. Trailing updates apply after the delay without another change.
+ * SSR and the first client render return options.initialValue (or value), without trimming.
+ * `leading: true` applies the raw value on the first effect only; later updates are delayed.
  *
  * @param value - The state value to debounce.
  * @param delay - The delay in milliseconds (default: 300).
- * @param options - Additional options (`initialValue`, `leading`, and `trim`).
+ * @param options - initialValue defaults to value, leading to false, and trim to true for delayed string updates.
  * @returns The debounced value.
  *
  * @example

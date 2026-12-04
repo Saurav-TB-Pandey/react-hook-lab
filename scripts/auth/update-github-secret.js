@@ -3,9 +3,12 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * Updates a GitHub repository secret by reading its value from the .env file.
+ * Updates a secret in Saurav-TB-Pandey/react-hook-lab using gh, with the value sent via stdin.
  * 
  * @param {string} secretName - The name of the secret (e.g., "NPM_TOKEN") to pull from .env
+ * @param {string|null} [overrideValue=null] - Nonempty override; otherwise reads the repository .env file.
+ * @returns {void} Completes after the GitHub CLI command succeeds.
+ * @throws If validation, .env loading, or the CLI operation fails.
  */
 function updateGithubSecret(secretName, overrideValue = null) {
   if (!secretName) {
