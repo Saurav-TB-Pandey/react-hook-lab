@@ -1049,5 +1049,5 @@ Built with ❤️ by [Saurav-TB-Pandey](https://github.com/Saurav-TB-Pandey).
 ### Connect with me
 
 - [Blog](https://sauravtbpandey.blogspot.com/)
-- [LinkedIn](https://www.linkedin.com/in/pandeysaurav/)
+- [LinkedIn](https://www.linkedin.com/in/sauravtbpandey/)
 - [Dev.to](https://dev.to/saurav_tb_pandey)
